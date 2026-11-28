@@ -1,6 +1,6 @@
 # Each card says whether the app knows how it works
 
-Status: Accepted (decided with Melissa, 2026-11-24, in the session building the canvas's Deck viewer)
+Status: Accepted (decided with Melissa, 2026-11-24, in the session building the canvas's Deck viewer). Amended by ADR 0148: a flagged Translation doesn't count.
 
 A card opened in the Deck viewer (ADR 0096) carries one of two labels (canvas decision 18):
 
