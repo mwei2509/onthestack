@@ -15,6 +15,8 @@ export interface EvalCase {
   pinned?: PinnedEntry[];
   /** Questions players were shown after the last reading (ADR 0068). */
   openQuestions?: InterpretedQuestion[];
+  /** Questions players dismissed this turn (ADR 0147). Scored without filtering, so asking one again counts as over-asking. */
+  dismissedQuestions?: InterpretedQuestion[];
   /** Every card in the table's Decks, sent as the cached card block (ADR 0121). */
   deckCards?: Record<string, DeckCardText>;
   expected: {

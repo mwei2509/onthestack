@@ -105,6 +105,17 @@ export const questions: EvalCase[] = [
     },
   },
   {
+    id: 'dismissed-question-not-asked-again',
+    checks: 'a dismissed question is not asked again, and the rest of its statement still counts (ADR 0147)',
+    turnStart: seatedTable(),
+    dismissedQuestions: [{ kind: 'chooseObjects', askPlayer: 'p1', text: 'I don\'t see Hinterland Sanctifier. Which card did you mean?', about: ['s1'] }],
+    statements: conversation(['p1', 'i play a forest and hinterland sanctifier'], ['p1', 'i cast sol ring']),
+    currentStep: 'main1',
+    expected: {
+      entries: [entry('main1', 'p1', { type: 'playLand', card: 'Forest' }, ['s1']), entry('main1', 'p1', { type: 'cast', card: 'Sol Ring' }, ['s2'])],
+    },
+  },
+  {
     id: 'no-question-when-clear',
     checks: 'a slightly misspoken name with only one match is read, not asked about',
     turnStart: table('theo'),

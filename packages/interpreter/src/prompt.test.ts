@@ -119,6 +119,19 @@ describe('buildPrompt', () => {
     );
     expect(prompt.user).not.toContain('Questions you asked');
   });
+
+  it('lists the questions players dismissed, so they are never asked again (ADR 0147)', () => {
+    const withDismissed = buildPrompt({
+      turnStart,
+      statements,
+      currentStep: 'declareBlockers',
+      dismissedQuestions: [{ kind: 'chooseObjects', askPlayer: 'melissa', text: 'Which card did you mean?', about: ['s2'] }],
+    });
+    expect(withDismissed.user).toContain(
+      'Questions the players dismissed (never ask these again; leave out what they were about, but keep anything else those statements make clear):\n- To Melissa (melissa), about [s2], chooseObjects: "Which card did you mean?"',
+    );
+    expect(prompt.user).not.toContain('dismissed');
+  });
 });
 
 describe('the prompt version', () => {

@@ -18,6 +18,8 @@ export interface PromptInput {
   pinned?: PinnedEntry[];
   /** Questions from the last reading that players can see and may be answering now (ADR 0043, 0068). */
   openQuestions?: InterpretedQuestion[];
+  /** Questions players dismissed this turn (ADR 0147). */
+  dismissedQuestions?: InterpretedQuestion[];
 }
 
 export interface DeckCardText {
@@ -99,7 +101,7 @@ function fnv1a(text: string): string {
 
 const SYSTEM_VERSION = fnv1a(SYSTEM);
 
-function userMessage({ turnStart, statements, currentStep, deckCards, pinned, openQuestions }: PromptInput): string {
+function userMessage({ turnStart, statements, currentStep, deckCards, pinned, openQuestions, dismissedQuestions }: PromptInput): string {
   const others = Object.keys(turnStart.cards).filter((name) => !deckCards?.[name]);
   const sections = [
     `Turn ${turnStart.turn.number}. Active player: ${turnStart.turn.activePlayerId}. The table is now in: ${currentStep}.`,
@@ -111,6 +113,9 @@ function userMessage({ turnStart, statements, currentStep, deckCards, pinned, op
     `What players said this turn, in order:\n${transcript(turnStart, statements)}`,
   ];
   if (openQuestions?.length) sections.push(`Questions you asked last time, still open (a later statement may answer one):\n${asked(turnStart, openQuestions)}`);
+  if (dismissedQuestions?.length) {
+    sections.push(`Questions the players dismissed (never ask these again; leave out what they were about, but keep anything else those statements make clear):\n${asked(turnStart, dismissedQuestions)}`);
+  }
   if (pinned?.length) sections.push(`Already recorded by a tap on the board (never add these):\n${tapped(turnStart, statements, pinned)}`);
   return sections.join('\n\n');
 }
