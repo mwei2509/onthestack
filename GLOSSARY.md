@@ -126,7 +126,7 @@ A flag on something that looks illegal ("Hinterland Sanctifier has summoning sic
 _Avoid_: warning, error, block
 
 **PlayerQuestion**:
-Something the app needs a specific player to answer before it can finish its bookkeeping ("Which creature?", "Did Theo pay 2?", "Did you say Serra Angel or Savannah Lions?"). The engine asks when it can't fill a blank; the interpreter asks instead of guessing at what was said. Each has a typed kind, and that player's next Hold-to-talk answers it.
+Something the app needs a specific player to answer before it can finish its bookkeeping ("Which creature?", "Did Theo pay 2?", "Did you say Serra Angel or Savannah Lions?"). The engine asks when it can't fill a blank; the interpreter asks instead of guessing at what was said. Each has a typed kind, and that player's next statement is taken as the answer (ADR 0146). The asked player's phone or a Shared screen can dismiss one; it isn't asked again that turn (ADR 0147).
 _Avoid_: question, prompt, clarification
 
 **PlayerTask**:
