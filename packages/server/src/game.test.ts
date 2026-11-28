@@ -936,6 +936,34 @@ describe("The reading's questions (ADR 0068)", () => {
   });
 });
 
+describe("The asked player's next statement answers their question (ADR 0146)", () => {
+  const question = { kind: 'chooseObjects', askPlayer: 'p1', text: 'Which card did you mean to play?', about: ['s1'] };
+
+  it("tags the asked player's next statement, and only theirs, as answering the open question", async () => {
+    const game = await interpreting();
+    await game.say(0, 'I play hinterland sanctifier');
+    (await game.call(0)).answer({ entries: [], questions: [question] });
+    for (const d of game.devices) await d.update();
+
+    await game.say(1, 'I gain 1 life');
+    await game.say(0, 'I play soul warden');
+    const [, other, answer] = (await game.stored()).statements;
+    expect(other).not.toHaveProperty('answering');
+    expect(answer).toMatchObject({ id: 's3', text: 'I play soul warden', answering: 'Which card did you mean to play?' });
+  });
+
+  it('keeps the question an answer button sent', async () => {
+    const game = await interpreting();
+    await game.say(0, 'I play hinterland sanctifier');
+    (await game.call(0)).answer({ entries: [], questions: [question] });
+    for (const d of game.devices) await d.update();
+
+    game.devices[0]!.send({ type: 'statement', text: 'Yes', answering: 'Did you play a second Godless Shrine?' });
+    await everyone(game.devices);
+    expect((await game.stored()).statements[1]).toMatchObject({ answering: 'Did you play a second Godless Shrine?' });
+  });
+});
+
 describe('The Shared screen speaks for a seat (ADR 0107)', () => {
   it("takes a watching device's statement as the seat it names, and a seated phone's only as its own", async () => {
     const game = await interpreting();

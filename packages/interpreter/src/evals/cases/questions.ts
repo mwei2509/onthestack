@@ -77,6 +77,31 @@ export const questions: EvalCase[] = [
     },
   },
   {
+    id: 'follow-up-names-the-card-meant',
+    checks: 'a follow-up tagged as answering "Which card did you mean?" is the card meant, not a second cast (ADR 0146; from a real game)',
+    turnStart: seatedTable(),
+    openQuestions: [{ kind: 'chooseObjects', askPlayer: 'p1', text: 'You said: "i play hinterland sanctifier". No card by that name is in this game. Which card did you mean to play?', about: ['s1'] }],
+    statements: conversation(['p1', 'i play hinterland sanctifier'], ['p1', 'i play savannah lions']).map((s) =>
+      s.id === 's2' ? { ...s, answering: 'You said: "i play hinterland sanctifier". No card by that name is in this game. Which card did you mean to play?' } : s,
+    ),
+    currentStep: 'main1',
+    expected: { entries: [entry('main1', 'p1', { type: 'cast', card: 'Savannah Lions' }, ['s1', 's2'])] },
+  },
+  {
+    id: 'tagged-statement-that-doesnt-answer',
+    checks: 'a statement tagged as answering that is about something else is read as said, and the question stays open (ADR 0146)',
+    turnStart: table('theo', [before('michael', { type: 'cast', card: 'Grizzly Bears' }), before('melissa', { type: 'cast', card: 'Grizzly Bears' })]),
+    openQuestions: [{ kind: 'chooseObjects', askPlayer: 'theo', text: 'Which Grizzly Bears, Michael’s or Melissa’s?', about: ['s1'] }],
+    statements: conversation(['theo', 'Murder the Bears.'], ['theo', 'I play a Forest.']).map((s) =>
+      s.id === 's2' ? { ...s, answering: 'Which Grizzly Bears, Michael’s or Melissa’s?' } : s,
+    ),
+    currentStep: 'main1',
+    expected: {
+      entries: [entry('main1', 'theo', { type: 'playLand', card: 'Forest' }, ['s2'])],
+      questions: [{ kind: 'chooseObjects', askPlayer: 'theo', about: ['s1'] }],
+    },
+  },
+  {
     id: 'no-question-when-clear',
     checks: 'a slightly misspoken name with only one match is read, not asked about',
     turnStart: table('theo'),

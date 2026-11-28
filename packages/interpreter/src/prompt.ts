@@ -83,7 +83,7 @@ Never guess. If you can't tell what a player meant, leave out only that part, ke
 - Ask the player whose statement is unclear, quote what they said, and keep it short.
 - Never suggest a play, list legal plays, or give strategy. Options may only be readings of what was said.
 - Don't ask when the board or the conversation makes the meaning clear, and don't ask why a player did something: record life payments, sacrifices and other stated actions as said. Return only the questions still open: once a later statement answers one, drop it.
-- A statement shown "answering" a question is the player's answer to it, even after that question is gone: read "Yes" or "No" against the question it answers.
+- A statement shown "answering" a question is the player's answer to it, even after that question is gone: read "Yes" or "No" against the question it answers, and a card named after "Which card did you mean?" as the card meant instead. If it doesn't answer the question ("I attack with the Bears" after "Which card did you mean?"), read it as an ordinary statement and keep the question open.
 
 Return JSON only, matching the schema.`;
 

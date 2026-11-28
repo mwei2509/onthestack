@@ -335,13 +335,14 @@ export class Game extends DurableObject<Env> {
         const playerId = own ?? message.seatId;
         if (!playerId) throw new Rejected('Say whose statement this is');
         this.seat(playerId);
+        const answering = message.answering ?? this.resolved.questions.find((q) => q.askPlayer === playerId)?.text;
         // A typed statement has no button press, so it's ordered by when it reached the game; device clocks can't be trusted.
         turn.statements.push({
           id: `s${turn.statements.length + 1}`,
           playerId,
           pressedAt: new Date().toISOString(),
           text: message.text,
-          ...(message.answering ? { answering: message.answering } : {}),
+          ...(answering ? { answering } : {}),
         });
         turn.transcriptVersion++;
         return;
