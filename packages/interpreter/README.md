@@ -38,6 +38,14 @@ CARDS="Blood Artist|Godless Shrine" pnpm --filter @onthestack/interpreter draft
 
 `EVAL_PROVIDERS=gemini` drafts with another provider. Each card prints its Translation, any problems, and the tokens and cost of the call.
 
+The Translation evals (`src/translate/evals/`) pair about 50 cards' Oracle text with the Translation a careful person would write. `pnpm test` checks the cases and the scorer; `pnpm eval` drafts every card with each provider and scores it, and to run only these:
+
+```sh
+EVAL_PROVIDERS=claude pnpm --filter @onthestack/interpreter eval src/translate/evals/translations.eval.ts
+```
+
+Scoring normalizes both sides first, so only differences in meaning count, and reports separately a card that **guessed** (applied something the expected Translation leaves to the players) and one that was **under-modelled** (the reverse, which only costs the table a "check this card"). Results go to `eval-results/<time>-translations.md`.
+
 ## Eval workflow
 
 The **Interpreter evals** GitHub workflow runs the live evals on demand (Actions → Interpreter evals → Run workflow), reading the keys from repository secrets of the same names, and uploads `eval-results/` as an artifact.

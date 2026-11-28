@@ -36,15 +36,15 @@ export async function draftTranslation(provider: LlmProvider, card: CardText): P
   return { ...toTranslation(card.name, result.output), result };
 }
 
-/** Numbers the drafted abilities and checks what Zod can't: every target an effect names is one the ability lists. */
+/** Numbers the drafted abilities and checks what Zod can't: every target an effect names is one the ability lists, of the right kind. */
 export function toTranslation(name: string, draft: TranslationDraft): { abilities: AbilityDefinition[]; problems: string[] } {
   const slug = abilitySlug(name);
   const problems: string[] = [];
   const abilities = draft.abilities.map((a, i): AbilityDefinition => {
     const id = `${slug}#${i + 1}`;
-    const unknown = unknownTargets(a);
+    const unknown = misnamedTargets(a);
     if (unknown.length > 0) {
-      problems.push(`${id}: its effects name target ${unknown.join(', ')}, which it doesn't list`);
+      problems.push(`${id}: its effects name targets it doesn't list for that use: ${unknown.join(', ')}`);
       return { id, kind: 'unmodeled', text: a.text };
     }
     switch (a.kind) {
@@ -66,17 +66,26 @@ export function toTranslation(name: string, draft: TranslationDraft): { abilitie
   return { abilities, problems };
 }
 
-function unknownTargets(a: AbilityDraft): string[] {
+/**
+ * The targets an ability's effects name that it doesn't list, or names in the wrong role: a player effect naming a
+ * permanent target, or an object effect naming a player or a spell.
+ */
+function misnamedTargets(a: AbilityDraft): string[] {
   if (a.kind !== 'triggered' && a.kind !== 'spell') return [];
-  const listed = new Set((a.targets ?? []).map((t) => t.id));
+  const kinds = new Map((a.targets ?? []).map((t) => [t.id, t.kind]));
+  const listed = new Set(kinds.keys());
   const named = new Set<string>();
-  const ref = (r: unknown) => {
-    if (typeof r === 'object' && r !== null && 'target' in r) named.add(String(r.target));
+  const ref = (r: unknown, allowed: string[]) => {
+    if (typeof r !== 'object' || r === null || !('target' in r)) return;
+    const id = String(r.target);
+    const kind = kinds.get(id);
+    if (kind === undefined) named.add(id);
+    else if (!allowed.includes(kind)) named.add(`${id} (a ${kind}, where a ${allowed.join(' or ')} is needed)`);
   };
   for (const e of a.effect as EffectTemplate[]) {
-    if ('who' in e) ref(e.who);
-    if ('object' in e) ref(e.object);
-    if ('to' in e) ref(e.to);
+    if ('who' in e) ref(e.who, ['player']);
+    if ('object' in e) ref(e.object, 'gameAction' in e && e.gameAction === 'move' ? ['permanent', 'cardInGraveyard'] : ['permanent']);
+    if ('to' in e) ref(e.to, ['player', 'permanent']);
     const amount = 'amount' in e ? e.amount : 'count' in e ? e.count : undefined;
     if (typeof amount === 'object' && 'powerOf' in amount && amount.powerOf === 'target' && listed.size === 0) named.add('(power of a target)');
   }
