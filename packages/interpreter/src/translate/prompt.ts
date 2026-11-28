@@ -5,7 +5,7 @@ import type { CardText } from './translate.js';
  * The drafting prompt (ADR 0132). It explains the Translation schema and how to choose between modelling, an Oracle
  * reminder and `unmodeled`; it never asks the model to work out what happens in a game.
  */
-export const TRANSLATE_SYSTEM = `You translate one Magic: The Gathering card's Oracle text into a Translation: structured data a rules engine reads. Return {"abilities": [...]}, one entry per ability, in Oracle order. Every entry has "text": the Oracle sentence(s) it stands for, word for word. Leave out reminder text in parentheses and abilities that only add mana ("{T}: Add {G}.") except as kind "mana".
+export const TRANSLATE_SYSTEM = `You translate one Magic: The Gathering card's Oracle text into a Translation: structured data a rules engine reads. Return {"abilities": [...]}, one entry per ability, in Oracle order. Every entry has "text": the Oracle sentence(s) it stands for, word for word. Leave out reminder text in parentheses, and lines that are only keywords ("Flying", "Haste", "Deathtouch, lifelink", "Ward {2}"): the app reads keywords from elsewhere. A mana ability ("{T}: Add {G}.") is kind "mana".
 
 Kinds:
 - "triggered": "When", "Whenever", "At the beginning of". Model it fully:
@@ -26,12 +26,12 @@ Effects, in order:
 - {"gameAction": "life", "who", "amount"} to gain life, with "lose": true to lose it.
 - {"gameAction": "damage", "to", "amount"}.
 - {"gameAction": "counters", "object", "kind", "amount"}, e.g. kind "+1/+1".
-- {"gameAction": "createToken", "token", "definition", "count"}: definition has types, power, toughness, keywords.
+- {"gameAction": "createToken", "token", "definition", "count"}: "token" is the token's name ("Goblin", "Faerie Rogue", "Treasure"); definition has types (card types only, like "Creature" or "Artifact", never creature types), power, toughness and keywords.
 - {"gameAction": "modify", "object", "power", "toughness", "keywords"}: "gets +N/+N until end of turn".
 - {"gameAction": "move", "object", "to", "how"}: destroy, sacrifice, exile, return to hand.
 - {"playerTask": "...", "who"} for anything that touches a hand or library: draw, discard, search, reveal, scry, mill.
 - {"oracle": "..."} for any other part of the effect: its Oracle sentence word for word. Use this for effects with conditions ("if you control an artifact, draw two instead"), choices of mode, and durations other than until end of turn.
-"who" is you, eachOpponent, eachPlayer, defendingPlayer (the player a trigger's attack or damage concerns) or a target. "object" is self, matched (what the trigger matched: the creature that entered, died or attacked) or a target. An "amount" is a number, {"count": filter} for "for each", {"powerOf": "self" | "matched" | "target"} for "equal to its power", or {"x": true}.
+"who" is you, eachOpponent, eachPlayer, defendingPlayer (the player a trigger's attack or damage concerns) or a player target. "object" is self, matched (what the trigger matched: the creature that entered, died or attacked) or a permanent target (a cardInGraveyard target, for "move"). A target is one kind: "any target" (a player or a permanent) can't be one, so that effect is an "oracle". Neither can "counter target spell", "its controller", "that player" (other than defendingPlayer), or an amount like "the life lost this way" or "that much": those effects are "oracle" too. An "amount" is a number, {"count": filter} for "for each", {"powerOf": "self" | "matched" | "target"} for "equal to its power", or {"x": true}.
 
 Never guess. If you aren't sure an ability or effect means what a field says, use "unmodeled" for the ability or "oracle" for the effect. A Translation that leaves something to the players is better than one that does the wrong thing.
 

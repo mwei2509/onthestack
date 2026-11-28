@@ -54,7 +54,22 @@ describe('toTranslation', () => {
       abilities: [{ kind: 'triggered', text: 'Whenever ...', when: { event: 'LifeChanged' }, effect: [{ gameAction: 'life', who: { target: 't9' }, amount: 1 }] }],
     });
     expect(abilities).toEqual([{ id: 'bad-draft#1', kind: 'unmodeled', text: 'Whenever ...' }]);
-    expect(problems).toEqual(["bad-draft#1: its effects name target t9, which it doesn't list"]);
+    expect(problems).toEqual(["bad-draft#1: its effects name targets it doesn't list for that use: t9"]);
+  });
+
+  it('an effect naming a target of the wrong kind makes that ability unmodeled: "its controller gains life" is not the creature', () => {
+    const { abilities, problems } = toTranslation('Swords to Plowshares', {
+      abilities: [
+        {
+          kind: 'spell',
+          text: 'Exile target creature. Its controller gains life equal to its power.',
+          targets: [{ id: 't1', kind: 'permanent', filter: { types: ['Creature'] } }],
+          effect: [{ gameAction: 'move', object: { target: 't1' }, to: 'exile' }, { gameAction: 'life', who: { target: 't1' }, amount: { powerOf: 'target' } }],
+        },
+      ],
+    });
+    expect(abilities).toMatchObject([{ kind: 'unmodeled' }]);
+    expect(problems).toEqual(["swords-to-plowshares#1: its effects name targets it doesn't list for that use: t1 (a permanent, where a player is needed)"]);
   });
 
   it('slugs double-faced names', () => {
