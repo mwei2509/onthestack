@@ -2597,6 +2597,19 @@ h1.title {
   padding: 0 16px;
 }
 
+.question-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.question-dismiss {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 4px;
+}
+
 /* "Say…" on a seat's card at the Shared screen (ADR 0107) */
 .say-for {
   height: 36px;
