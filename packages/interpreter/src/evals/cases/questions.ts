@@ -90,14 +90,17 @@ export const questions: EvalCase[] = [
   {
     id: 'tagged-statement-that-doesnt-answer',
     checks: 'a statement tagged as answering that is about something else is read as said, and the question stays open (ADR 0146)',
-    turnStart: table('theo', [before('michael', { type: 'cast', card: 'Grizzly Bears' }), before('melissa', { type: 'cast', card: 'Grizzly Bears' })]),
-    openQuestions: [{ kind: 'chooseObjects', askPlayer: 'theo', text: 'Which Grizzly Bears, Michael’s or Melissa’s?', about: ['s1'] }],
-    statements: conversation(['theo', 'Murder the Bears.'], ['theo', 'I play a Forest.']).map((s) =>
-      s.id === 's2' ? { ...s, answering: 'Which Grizzly Bears, Michael’s or Melissa’s?' } : s,
+    turnStart: table('theo', [
+      before('theo', { type: 'createToken', token: 'Zombie', count: 2, definition: { types: ['Creature'], power: 2, toughness: 2 } }),
+      before('theo', { type: 'counters', target: { card: 'Zombie' }, kind: '+1/+1', delta: 1 }),
+    ]),
+    openQuestions: [{ kind: 'chooseObjects', askPlayer: 'theo', text: 'Which Zombie, the 2/2 or the 3/3?', about: ['s1'] }],
+    statements: conversation(['theo', 'My Zombie attacks Michael.'], ['theo', 'I gain 2 life.']).map((s) =>
+      s.id === 's2' ? { ...s, answering: 'Which Zombie, the 2/2 or the 3/3?' } : s,
     ),
-    currentStep: 'main1',
+    currentStep: 'declareAttackers',
     expected: {
-      entries: [entry('main1', 'theo', { type: 'playLand', card: 'Forest' }, ['s2'])],
+      entries: [entry('declareAttackers', 'theo', { type: 'life', player: 'theo', delta: 2 }, ['s2'])],
       questions: [{ kind: 'chooseObjects', askPlayer: 'theo', about: ['s1'] }],
     },
   },

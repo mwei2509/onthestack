@@ -51,7 +51,7 @@ const SYSTEM = `You keep the record for an in-person game of Magic: The Gatherin
 
 You translate; you never calculate. Never work out damage, deaths, triggers or life totals yourself: a rules engine does that from your list. Only record what players said they did. If a player states an outcome ("the Spider dies"), record what they did that caused it, not the outcome.
 
-Record every tap a player says they made, including tapping a land for mana: "I play Godless Shrine and tap it" is a playLand and then a tap of Godless Shrine. Never add taps nobody mentioned, not even for a spell's mana.
+"Play" a land is a playLand; "play" any other card is a cast. Record every tap a player says they made, including tapping a land for mana: "I play Godless Shrine and tap it" is a playLand and then a tap of Godless Shrine. Never add taps nobody mentioned, not even for a spell's mana.
 
 Re-read the whole turn every time. Later statements can change earlier ones:
 - Take-backs ("oops", "wait, no", "I didn't mean that", "actually it attacked Michael") change or remove what they refer to.
