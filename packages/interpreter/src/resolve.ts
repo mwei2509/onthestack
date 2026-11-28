@@ -29,6 +29,8 @@ export interface ResolveOptions {
   pinned?: PinnedEntry[];
   /** The turn's statement ids in the order they were made, to tell which statements came before a tap. */
   statementIds?: string[];
+  /** Questions players dismissed this turn, never asked again (ADR 0147). */
+  dismissed?: InterpretedQuestion[];
 }
 
 type Item = { interpreted: TimelineEntry } | { pinned: EngineTimelineEntry };
@@ -73,7 +75,7 @@ export function resolveTimeline(turnStart: GameState, read: InterpretedTimeline,
       if (!questions.some((q) => sameQuestion(q, e.question))) questions.push(e.question);
     }
   }
-  return { timeline, questions };
+  return { timeline, questions: questions.filter((q) => !options.dismissed?.some((d) => sameQuestion(q, d))) };
 }
 
 const PLAYER_FIELDS = new Set(['player', 'controller', 'target', 'askPlayer']);
@@ -119,7 +121,9 @@ function mergePinned(entries: TimelineEntry[], { pinned = [], statementIds = [] 
   return [...items, ...taps.map((t) => ({ pinned: t.entry }))];
 }
 
-const sameQuestion = (a: InterpretedQuestion, b: InterpretedQuestion) =>
+type QuestionKey = Pick<InterpretedQuestion, 'kind' | 'askPlayer' | 'about'>;
+/** A question's identity across re-reads: its kind, who it asks and the statements it's about (ADR 0043). */
+export const sameQuestion = (a: QuestionKey, b: QuestionKey) =>
   a.kind === b.kind && a.askPlayer === b.askPlayer && [...a.about].sort().join() === [...b.about].sort().join();
 
 class Resolver {

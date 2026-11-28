@@ -964,6 +964,64 @@ describe("The asked player's next statement answers their question (ADR 0146)", 
   });
 });
 
+describe('Dismissing a question (ADR 0147)', () => {
+  const question = { kind: 'chooseObjects', askPlayer: 'p1', text: 'Which card did you mean to play?', about: ['s1'] };
+  const dismiss = { type: 'dismissQuestion', kind: 'chooseObjects', askPlayer: 'p1', about: ['s1'] } as const;
+
+  async function asked() {
+    const game = await interpreting();
+    await game.say(0, 'I play hinterland sanctifier');
+    (await game.call(0)).answer({ entries: [], questions: [question] });
+    for (const d of game.devices) await d.update();
+    return game;
+  }
+
+  it('closes it on every screen, keeps it off later readings and tells the interpreter', async () => {
+    const game = await asked();
+    game.devices[0]!.send(dismiss);
+    for (const u of [await game.devices[0]!.update(), await game.devices[1]!.update(), await game.devices[2]!.update()]) {
+      expect(u.log!.questions).toEqual([]);
+      expect(u.log!.dismissedQuestions).toEqual([{ ...question, dismissedBy: 'p1' }]);
+    }
+
+    await game.say(1, 'I gain 1 life');
+    const next = await game.call(1);
+    expect(next.user).toContain('Questions the players dismissed');
+    expect(next.user).toContain('- To Theo (p1), about [s1], chooseObjects: "Which card did you mean to play?"');
+    expect((await game.stored()).statements[1]).not.toHaveProperty('answering');
+    next.answer({ entries: [], questions: [question] });
+    expect((await game.devices[0]!.update()).log!.questions).toEqual([]);
+  });
+
+  it("refuses another phone, takes a Shared screen's, and refuses one that is gone", async () => {
+    const game = await asked();
+    game.devices[1]!.send(dismiss);
+    expect(await game.devices[1]!.next()).toEqual({ type: 'error', message: 'A phone dismisses only its own questions' });
+
+    const screen = await connect(game.code);
+    await screen.update();
+    screen.send({ type: 'watch' });
+    await screen.update();
+    for (const d of game.devices) await d.update();
+    screen.send(dismiss);
+    expect((await screen.update()).log!.dismissedQuestions).toEqual([{ ...question, dismissedBy: null }]);
+    for (const d of game.devices) await d.update();
+
+    screen.send(dismiss);
+    expect(await screen.next()).toEqual({ type: 'error', message: 'That question is no longer there' });
+  });
+
+  it('keeps the dismissal with the sealed turn', async () => {
+    const game = await asked();
+    game.devices[0]!.send(dismiss);
+    await everyone(game.devices);
+    game.devices[0]!.send({ type: 'jumpToStep', from: 'upkeep', to: 'endTurn' });
+    await everyone(game.devices);
+    const sealed = await runInDurableObject(env.GAME.getByName(game.code), async (_i, state) => state.storage.get<{ dismissedQuestions: unknown[] }>('sealed:1'));
+    expect(sealed!.dismissedQuestions).toEqual([{ ...question, dismissedBy: 'p1' }]);
+  });
+});
+
 describe('The Shared screen speaks for a seat (ADR 0107)', () => {
   it("takes a watching device's statement as the seat it names, and a seated phone's only as its own", async () => {
     const game = await interpreting();

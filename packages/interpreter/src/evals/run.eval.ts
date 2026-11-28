@@ -37,6 +37,7 @@ describe.each(providers.map((p) => [p.id, p] as const))('%s', (providerId, live)
       currentStep: c.currentStep,
       pinned: c.pinned,
       openQuestions: c.openQuestions,
+      dismissedQuestions: c.dismissedQuestions,
       ...(c.deckCards ? { deckCards: c.deckCards } : {}),
     });
     const started = Date.now();

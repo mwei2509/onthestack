@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createGame, overrideMatches, readbackNotes, replayTurn, sealTurn, STEPS, stepsAhead, tableView, taskDoneMatches, type GameState, type PlayerStatement, type PlayerTaskDone, type ReplayResult, type RulesWarning, type RulesWarningCode, type SealedTurn, type Step, type TableView, type TimelineEntry, type WarningOverride } from '@onthestack/engine';
-import { buildPrompt, claudeProvider, interpretPrompt, LlmOutputError, resolveTimeline, type InterpretedTimeline, type LlmProvider, type PinnedEntry, type ResolvedTimeline } from '@onthestack/interpreter';
+import { buildPrompt, claudeProvider, interpretPrompt, LlmOutputError, resolveTimeline, sameQuestion, type DismissedQuestion, type InterpretedTimeline, type LlmProvider, type PinnedEntry, type ResolvedTimeline } from '@onthestack/interpreter';
 import { replaySummary } from './log.js';
 import { fitDump } from './reports.js';
 import { libraryDecks, type Deck, type DeckSource } from './decks.js';
@@ -48,11 +48,14 @@ interface Turn {
   overrides: WarningOverride[];
   /** PlayerTasks marked done, passed to every replay of the turn (ADR 0125). */
   doneTasks: PlayerTaskDone[];
+  /** Questions players dismissed, dropped from every reading of the turn (ADR 0147). */
+  dismissedQuestions: DismissedQuestion[];
 }
 
-/** What a sealed turn's key holds: the engine's record plus the turn's TurnTranscript and the warnings it ended with. */
+/** What a sealed turn's key holds: the engine's record plus the turn's TurnTranscript, its dismissed questions and the warnings it ended with. */
 interface StoredSealedTurn extends SealedTurn {
   statements: PlayerStatement[];
+  dismissedQuestions?: DismissedQuestion[];
   warnings: RulesWarning[];
 }
 
@@ -182,6 +185,7 @@ export class Game extends DurableObject<Env> {
         turnStart: withoutDeckCards(turn.turnStart, this.cards),
         statements: turn.statements,
         pinned: turn.pinned,
+        dismissedQuestions: turn.dismissedQuestions,
         reading: turn.reading ?? null,
         resolved: this.resolved,
         board: this.board && { ...this.board, state: withoutDeckCards(this.board.state, this.cards), summary: replaySummary(this.resolved, this.board) },
@@ -370,6 +374,15 @@ export class Game extends DurableObject<Env> {
         if (!warning.overriddenBy) turn.overrides.push(override);
         return;
       }
+      case 'dismissQuestion': {
+        const turn = this.inGame();
+        const by = attachment(ws).seatId;
+        if (by && by !== message.askPlayer) throw new Rejected('A phone dismisses only its own questions');
+        const question = this.resolved.questions.find((q) => q.kind === message.kind && sameQuestion(q, { ...q, askPlayer: message.askPlayer, about: message.about }));
+        if (!question) throw new Rejected('That question is no longer there');
+        turn.dismissedQuestions.push({ ...question, dismissedBy: by });
+        return;
+      }
       case 'taskDone': {
         const turn = this.inGame();
         const doneBy = attachment(ws).seatId;
@@ -440,7 +453,7 @@ export class Game extends DurableObject<Env> {
   }
 
   private async storeSealed(sealed: SealedTurn, turn: Turn, warnings: RulesWarning[]): Promise<void> {
-    const stored: StoredSealedTurn = { ...sealed, finalBoard: withoutDeckCards(sealed.finalBoard, this.cards), statements: turn.statements, warnings };
+    const stored: StoredSealedTurn = { ...sealed, finalBoard: withoutDeckCards(sealed.finalBoard, this.cards), statements: turn.statements, dismissedQuestions: turn.dismissedQuestions, warnings };
     await this.ctx.storage.put(`sealed:${sealed.turn}`, stored);
   }
 
@@ -467,6 +480,7 @@ export class Game extends DurableObject<Env> {
       currentStep: turn.currentStep,
       pinned: [...turn.pinned],
       openQuestions: [...this.resolved.questions],
+      dismissedQuestions: [...turn.dismissedQuestions],
       ...(Object.keys(this.cards.text).length > 0 ? { deckCards: this.cards.text } : {}),
     });
     const record = {
@@ -646,6 +660,7 @@ export class Game extends DurableObject<Env> {
       statements: turn.statements.map((s, i) => ({ id: s.id, playerId: s.playerId, text: s.text, status: status(i) })),
       entries: this.resolved.timeline,
       questions: this.resolved.questions,
+      dismissedQuestions: turn.dismissedQuestions,
       readbackNotes: this.board ? readbackNotes(turn.turnStart, this.board.events) : [],
     };
   }
@@ -671,7 +686,7 @@ export class Game extends DurableObject<Env> {
 }
 
 function newTurn(turnStart: GameState): Turn {
-  return { turnStart, pinned: [], currentStep: 'upkeep', statements: [], transcriptVersion: 0, overrides: [], doneTasks: [] };
+  return { turnStart, pinned: [], currentStep: 'upkeep', statements: [], transcriptVersion: 0, overrides: [], doneTasks: [], dismissedQuestions: [] };
 }
 
 /** A turn as stored before taps were pinned: its taps were the whole `timeline`, all before any statement. */
@@ -686,6 +701,7 @@ function loadTurn(stored: StoredTurn | undefined): Turn | null {
     currentStep: 'upkeep',
     overrides: [],
     doneTasks: [],
+    dismissedQuestions: [],
     ...turn,
     pinned: turn.pinned ?? (timeline ?? []).map((entry) => ({ entry, afterStatements: 0 })),
   } as Turn;
@@ -693,7 +709,7 @@ function loadTurn(stored: StoredTurn | undefined): Turn | null {
 
 /** The reading resolved, with the taps placed among its entries. A reading that won't resolve leaves just the taps. */
 function resolveTurn(turn: Turn): ResolvedTimeline {
-  const options = { pinned: turn.pinned, statementIds: turn.statements.map((s) => s.id) };
+  const options = { pinned: turn.pinned, statementIds: turn.statements.map((s) => s.id), dismissed: turn.dismissedQuestions };
   try {
     return resolveTimeline(turn.turnStart, turn.reading?.timeline ?? { entries: [], questions: [] }, options);
   } catch (e) {

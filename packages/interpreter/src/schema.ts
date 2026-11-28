@@ -105,6 +105,8 @@ export type InterpretedGameAction = z.infer<typeof InterpretedGameAction>;
 export type CardRef = z.infer<typeof CardRef>;
 export type TimelineEntry = z.infer<typeof TimelineEntry>;
 export type InterpretedQuestion = z.infer<typeof InterpretedQuestion>;
+/** A question a player dismissed, kept with the TurnTranscript (ADR 0147). `dismissedBy` is null for a Shared screen. */
+export type DismissedQuestion = InterpretedQuestion & { dismissedBy: string | null };
 export type InterpretedTimeline = z.infer<typeof InterpretedTimeline>;
 
 /** The JSON Schema handed to providers for structured output (ADR 0037). */

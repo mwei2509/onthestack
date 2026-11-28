@@ -137,6 +137,18 @@ describe('resolveTimeline', () => {
     expect(result.timeline).toEqual([expect.objectContaining({ gameAction: { type: 'life', playerId: 'melissa', delta: -2 } })]);
   });
 
+  it('drops questions the players dismissed, whether the interpreter or the resolver asks them (ADR 0147)', () => {
+    const murder = said('main1', 'theo', { type: 'cast', card: 'Murder', targets: [{ card: 'Serra Angel' }] });
+    const asked = { kind: 'yesNo' as const, askPlayer: 'theo', text: 'Did you pay 2?', about: ['s99'] };
+    const read = { ...timeline(murder), questions: [asked] };
+    const dismissed = [
+      { kind: 'chooseObjects' as const, askPlayer: 'theo', text: 'Which card did you mean?', about: murder.from },
+      { ...asked, text: 'Did you pay two?' },
+    ];
+    expect(resolveTimeline(newGame(), read).questions).toHaveLength(2);
+    expect(resolveTimeline(newGame(), read, { dismissed }).questions).toEqual([]);
+  });
+
   it('uses the controller to tell copies apart, and asks when it is missing', () => {
     const start = boardAfter(said('main1', 'theo', { type: 'cast', card: 'Grizzly Bears' }), said('main1', 'melissa', { type: 'cast', card: 'Grizzly Bears' }));
     const theirs = resolveTimeline(start, timeline(said('main1', 'theo', { type: 'modify', object: { card: 'Grizzly Bears', controller: 'melissa' }, power: 1, toughness: 1, until: 'endOfTurn' })));

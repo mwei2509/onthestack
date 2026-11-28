@@ -1,5 +1,5 @@
 import { STEPS, type ReadbackNote, type TableView, type TimelineEntry } from '@onthestack/engine';
-import type { InterpretedQuestion } from '@onthestack/interpreter';
+import type { DismissedQuestion, InterpretedQuestion } from '@onthestack/interpreter';
 import { z } from 'zod';
 
 const seatId = z.string().min(1).max(16);
@@ -40,6 +40,8 @@ export const DeviceMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('restart') }),
   /** "Do it anyway" on a RulesWarning, identified by its code, the statements that raised it and the objects it's about (ADR 0123). */
   z.object({ type: z.literal('doItAnyway'), code: z.string().min(1).max(40), from: z.array(z.string().min(1).max(16)).min(1).max(64), objectIds: z.array(z.string().min(1).max(16)).max(64) }),
+  /** Dismiss on a PlayerQuestion, identified by its kind, the player it asks and the statements it's about (ADR 0147). */
+  z.object({ type: z.literal('dismissQuestion'), kind: z.string().min(1).max(40), askPlayer: seatId, about: z.array(z.string().min(1).max(16)).min(1).max(64) }),
   /** Done on a PlayerTask, identified by its player, text and the statements that set it off (ADR 0125). */
   z.object({ type: z.literal('taskDone'), playerId: seatId, text: z.string().min(1).max(500), from: z.array(z.string().min(1).max(16)).max(64) }),
   /** Try again on statements the last reading couldn't interpret (ADR 0067, 0106). */
@@ -127,6 +129,8 @@ export interface TurnLog {
   entries: TimelineEntry[];
   /** What the reading couldn't settle, asked of a player instead of guessed (ADR 0043, 0068). */
   questions: InterpretedQuestion[];
+  /** Questions players dismissed this turn, for the log (ADR 0147). */
+  dismissedQuestions: DismissedQuestion[];
   /** What the engine applied on its own this turn, one note per cause (ADR 0134, 0135). */
   readbackNotes: ReadbackNote[];
 }
