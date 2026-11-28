@@ -49,15 +49,22 @@ export function QuestionCard({ q, view, you, game, forAnyone }: { q: Question; v
           ))}
         </div>
       )}
-      <span className="faint" style={{ fontSize: 13 }}>
-        {mine
-          ? answers.length
-            ? 'Or say it in your own words.'
-            : 'Say what happened, in your own words.'
-          : forAnyone
-            ? `Answer for ${names.player(q.askPlayer)}, or use Say… on their card.`
-            : `Waiting for ${names.player(q.askPlayer)}`}
-      </span>
+      <div className="question-footer">
+        <span className="faint" style={{ fontSize: 13 }}>
+          {mine
+            ? answers.length
+              ? 'Or say it in your own words.'
+              : 'Say what happened, in your own words.'
+            : forAnyone
+              ? `Answer for ${names.player(q.askPlayer)}, or use Say… on their card.`
+              : `Waiting for ${names.player(q.askPlayer)}`}
+        </span>
+        {canAnswer && (
+          <button className="btn btn-text question-dismiss" onClick={() => game!.send({ type: 'dismissQuestion', kind: q.kind, askPlayer: q.askPlayer, about: q.about })}>
+            Dismiss
+          </button>
+        )}
+      </div>
     </section>
   );
 }
@@ -220,7 +227,7 @@ export function TurnLogList({ log, view, game, answerQuestions, override }: { lo
     return { id, name: names.player(id) };
   };
   const overrideWith = override ? game : undefined;
-  if (log.statements.length === 0 && taps.length === 0 && log.questions.length === 0 && view.warnings.length === 0 && view.playerTasks.length === 0 && log.readbackNotes.length === 0) {
+  if (log.statements.length === 0 && taps.length === 0 && log.questions.length === 0 && view.warnings.length === 0 && view.playerTasks.length === 0 && log.readbackNotes.length === 0 && log.dismissedQuestions.length === 0) {
     return <p className="faint" style={{ margin: 0, fontSize: 14 }}>Nothing yet this turn.</p>;
   }
   const anyFailed = log.statements.some((s) => s.status === 'failed');
@@ -247,6 +254,7 @@ export function TurnLogList({ log, view, game, answerQuestions, override }: { lo
             const readings = log.entries.filter((e) => lastSaidIn(e.from) === s.id);
             const readLater = log.entries.some((e) => e.from.includes(s.id) && lastSaidIn(e.from) !== s.id);
             const asked = log.questions.find((q) => q.about.includes(s.id));
+            const dismissed = log.dismissedQuestions.filter((q) => q.about.at(-1) === s.id);
             return (
               <li key={s.id} className={`log-statement ${s.status}`}>
                 <span className="log-who display">{names.player(s.playerId)}</span>
@@ -264,7 +272,7 @@ export function TurnLogList({ log, view, game, answerQuestions, override }: { lo
                     <span className="log-status">
                       Asked {names.player(asked.askPlayer)}: {asked.text}
                     </span>
-                  ) : (
+                  ) : dismissed.length > 0 ? null : (
                     <span className="log-status faint">Read: nothing to record</span>
                   )
                 ) : (
@@ -272,6 +280,11 @@ export function TurnLogList({ log, view, game, answerQuestions, override }: { lo
                     {STATUS_TEXT[s.status]}
                   </span>
                 )}
+                {dismissed.map((q, i) => (
+                  <span key={`dismissed${i}`} className="log-status faint">
+                    {q.dismissedBy ? `${names.player(q.dismissedBy)} dismissed` : 'Dismissed'}: {q.text}
+                  </span>
+                ))}
                 {warned.byStatement.get(s.id)?.map((w, i) => (
                   <WarningNote key={i} w={w} view={view} game={overrideWith} />
                 ))}
