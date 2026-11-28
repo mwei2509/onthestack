@@ -1,6 +1,6 @@
 # The interpreter asks a PlayerQuestion instead of guessing
 
-Status: Accepted (decided with Melissa, 2026-11-22, in the planning session for #38).
+Status: Accepted (decided with Melissa, 2026-11-22, in the planning session for #38). Amended by ADR 0146 (the asked player's next statement is tagged as the answer) and ADR 0147 (dismissing a question).
 
 Amends ADR 0015 and ADR 0033. Applies principle 2 ("never guess") to the interpreter. Alongside the timeline, the InterpretedTimeline carries the PlayerQuestions the interpreter still needs answered: `{ kind, askPlayer, text, about: PlayerStatementId[] }`. Whatever it isn't sure of is left out of the timeline rather than guessed, so the board never shows a guess.
 

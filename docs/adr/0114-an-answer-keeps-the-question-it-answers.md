@@ -1,6 +1,6 @@
 # An answer keeps the question it answers
 
-Status: Accepted (decided with Melissa, 2026-11-24, after a tapped "Yes" lost its meaning)
+Status: Accepted (decided with Melissa, 2026-11-24, after a tapped "Yes" lost its meaning). Amended by ADR 0146 (the tag is also added to the asked player's next statement).
 
 Amends ADR 0068.
 
