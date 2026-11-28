@@ -60,7 +60,7 @@ export interface TriggeredAbility {
   if?: Condition;
   /** Checked only when it triggers. */
   condition?: Condition;
-  /** "You may": applied unless a player says otherwise (ADR 0139). */
+  /** "You may": applied unless a player says otherwise (ADR 0140). */
   optional?: boolean;
   targets?: TargetSpec[];
   effect: EffectTemplate[];
@@ -158,7 +158,7 @@ export type PlayerRef = 'you' | 'eachOpponent' | 'eachPlayer' | 'defendingPlayer
 
 /**
  * A GameAction with blanks that the engine fills in when the ability triggers and again when it resolves, or an
- * Oracle reminder: the sentence for whatever the engine doesn't apply itself (ADR 0131, 0140).
+ * Oracle reminder: the sentence for whatever the engine doesn't apply itself (ADR 0131, 0141).
  */
 export type EffectTemplate =
   | { gameAction: 'life'; who: PlayerRef; amount: Amount; lose?: true }
