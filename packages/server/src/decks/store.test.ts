@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { fakeScryfall } from '../cards/fake-scryfall.js';
 import { createCardStore } from '../cards/store.js';
 import type { ArchidektDeck } from './archidekt.js';
+import { putTranslation } from '../cards/translations.js';
 import { createDeckStore, DeckChanged, NotOnDeck } from './store.js';
 
 const VONA = { oracleId: 'b1c56e23-eae6-47a1-a1cd-3a2d01621768', scryfallId: '27beed9c-a42e-46de-8fbc-885da337ae75' };
@@ -21,7 +22,7 @@ function deckStore() {
 
 beforeEach(async () => {
   await env.DB.batch(
-    ['deck_version_cards', 'deck_versions', 'decks', 'printings', 'cards'].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
+    ['deck_version_cards', 'deck_versions', 'decks', 'printings', 'translations', 'cards'].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
   );
 });
 
@@ -265,5 +266,31 @@ describe('importing from Archidekt', () => {
       [VONA.oracleId, 1, 1],
       [SOL_RING.oracleId, 1, 0],
     ]);
+  });
+});
+
+describe('known (ADR 0098, 0148)', () => {
+  const now = new Date('2026-12-01T12:00:00Z');
+  const knownOf = (cards: { name: string; known: boolean }[]) => Object.fromEntries(cards.map((c) => [c.name, c.known]));
+
+  it('is true for a card with a Translation, false without one and false once it is flagged', async () => {
+    const store = deckStore();
+    const deck = await store.importList('Vona', '1x Vona, Butcher of Magan (lcc) 293 [Commander]\n1 Sol Ring');
+    expect(knownOf(deck.cards)).toEqual({ 'Vona, Butcher of Magan': false, 'Sol Ring': false });
+
+    await putTranslation(env.DB, { oracleId: SOL_RING.oracleId, abilities: [{ id: 'sol-ring#1', kind: 'mana', note: '{T}: Add {C}{C}.' }], status: 'drafted', source: 'rule' }, now);
+    expect(knownOf((await store.get(deck.id))!.cards)).toEqual({ 'Vona, Butcher of Magan': false, 'Sol Ring': true });
+
+    await putTranslation(env.DB, { oracleId: SOL_RING.oracleId, abilities: [], status: 'flagged', source: 'rule', note: 'It taps for two' }, now);
+    expect(knownOf((await store.get(deck.id))!.cards)).toEqual({ 'Vona, Butcher of Magan': false, 'Sol Ring': false });
+  });
+
+  it('ignores a Translation stored for an older schema version', async () => {
+    const store = deckStore();
+    const deck = await store.importList('Rocks', '1 Sol Ring');
+    await env.DB.prepare(
+      "INSERT INTO translations (oracle_id, abilities, schema_version, status, source, written_at) VALUES (?, '[]', 1, 'drafted', 'rule', '2026-11-01')",
+    ).bind(SOL_RING.oracleId).run();
+    expect((await store.get(deck.id))!.cards[0]!.known).toBe(false);
   });
 });

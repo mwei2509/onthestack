@@ -30,7 +30,7 @@ export interface DeckCard {
   power?: string;
   toughness?: string;
   loyalty?: string;
-  /** Whether the app has a Translation for it (ADR 0098). None does until card knowledge reaches games. */
+  /** Whether the app has a Translation for it that isn't flagged (ADR 0098, 0148). */
   known: boolean;
 }
 

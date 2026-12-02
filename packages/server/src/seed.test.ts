@@ -3,6 +3,7 @@ import { exports } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { fakeScryfall } from './cards/fake-scryfall.js';
 import { createCardStore } from './cards/store.js';
+import { putTranslation } from './cards/translations.js';
 import { createDeckStore } from './decks/store.js';
 import { handleSeed, type Seed } from './seed.js';
 
@@ -36,6 +37,17 @@ describe('the local seed (ADR 0143)', () => {
 
   it('refuses a game that does not exist', async () => {
     expect((await handleSeed(new Request(seedUrl('NO-SUCH-00')), local)).status).toBe(404);
+  });
+
+  it('carries the Translations of the cards it uses, so a checkout needn\'t draft them again (ADR 0148)', async () => {
+    const solRing = '6ad8011d-3471-4369-9d68-b264cc027487';
+    await putTranslation(env.DB, { oracleId: solRing, abilities: [], status: 'drafted', source: 'rule' }, new Date());
+    const seed = (await (await handleSeed(new Request(seedUrl()), local)).json()) as Seed;
+    expect(seed.tables.translations.map((t) => t.oracle_id)).toEqual([solRing]);
+
+    await env.DB.prepare('DELETE FROM translations').run();
+    await handleSeed(new Request(seedUrl(), { method: 'POST', body: JSON.stringify(seed) }), local);
+    expect((await env.DB.prepare('SELECT oracle_id FROM translations').all()).results).toEqual([{ oracle_id: solRing }]);
   });
 
   it('loads Decks and games back', async () => {

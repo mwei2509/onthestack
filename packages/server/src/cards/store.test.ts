@@ -20,7 +20,7 @@ function storeWith(scryfall = fakeScryfall()) {
 const found = (card: ScryfallCard) => ({ oracleId: card.oracle_id, scryfallId: card.id });
 
 beforeEach(async () => {
-  await env.DB.batch([env.DB.prepare('DELETE FROM printings'), env.DB.prepare('DELETE FROM cards')]);
+  await env.DB.batch([env.DB.prepare('DELETE FROM printings'), env.DB.prepare('DELETE FROM translations'), env.DB.prepare('DELETE FROM cards')]);
 });
 
 describe('the card store', () => {
