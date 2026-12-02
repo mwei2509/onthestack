@@ -143,7 +143,8 @@ const SELECT_CARD_ROWS = `
     coalesce(c.data ->> '$.power', c.data ->> '$.card_faces[0].power') AS power,
     coalesce(c.data ->> '$.toughness', c.data ->> '$.card_faces[0].toughness') AS toughness,
     coalesce(c.data ->> '$.loyalty', c.data ->> '$.card_faces[0].loyalty') AS loyalty,
-    coalesce(t.status != 'flagged', 0) AS known
+    coalesce(t.status != 'flagged' AND (json_array_length(t.abilities) = 0
+      OR EXISTS (SELECT 1 FROM json_each(t.abilities) a WHERE a.value ->> '$.kind' != 'unmodeled')), 0) AS known
   FROM deck_version_cards dc
   JOIN cards c ON c.oracle_id = dc.oracle_id
   LEFT JOIN printings p ON p.scryfall_id = dc.scryfall_id

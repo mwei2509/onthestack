@@ -22,15 +22,18 @@ interface TranslationRow {
   note: string | null;
 }
 
-/** Writes a card's Translation (ADR 0148), replacing any earlier one. */
-export async function putTranslation(db: D1Database, t: StoredTranslation, now: Date): Promise<void> {
-  await db
+/** Writes a card's Translation (ADR 0148), replacing any earlier one; a statement, so several can go in one batch. */
+export function translationStatement(db: D1Database, t: StoredTranslation, now: Date): D1PreparedStatement {
+  return db
     .prepare(
       `INSERT OR REPLACE INTO translations (oracle_id, abilities, schema_version, status, source, note, written_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
     )
-    .bind(t.oracleId, JSON.stringify(t.abilities), TRANSLATION_SCHEMA_VERSION, t.status, t.source, t.note ?? null, now.toISOString())
-    .run();
+    .bind(t.oracleId, JSON.stringify(t.abilities), TRANSLATION_SCHEMA_VERSION, t.status, t.source, t.note ?? null, now.toISOString());
+}
+
+export async function putTranslation(db: D1Database, t: StoredTranslation, now: Date): Promise<void> {
+  await translationStatement(db, t, now).run();
 }
 
 /** The current-version Translations stored for these cards, flagged ones included; a card without one is missing. */
