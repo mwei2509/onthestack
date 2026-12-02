@@ -1,4 +1,5 @@
 import { draftTranslation, ruleTranslation, type CardText, type LlmProvider } from '@onthestack/interpreter';
+import type { DraftResult } from '../decks/api.js';
 import type { CardData } from './scryfall.js';
 import { translationStatement, TRANSLATION_SCHEMA_VERSION, type StoredTranslation } from './translations.js';
 
@@ -16,17 +17,6 @@ export interface DraftDeps {
   provider: () => LlmProvider;
   now: () => Date;
   dailyCap: number;
-}
-
-export interface DraftResult {
-  /** Translations written by this request. */
-  drafted: number;
-  /** Cards on the Deck still without a Translation. */
-  remaining: number;
-  /** The day's cap stopped the model drafting some of them. */
-  capped: boolean;
-  /** Cards the model couldn't be reached for; they stay missing and are tried again later. */
-  failed: number;
 }
 
 /** A card's text as drafting reads it, each face of a double-faced card labelled with its name. */

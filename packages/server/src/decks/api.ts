@@ -65,3 +65,15 @@ export interface GameDeck {
   colorIdentity: string[];
   cards: DeckCard[];
 }
+
+/** `POST /api/decks/:id/translations`: one batch of a Deck's missing Translations (ADR 0150). */
+export interface DraftResult {
+  /** Translations written by this request. */
+  drafted: number;
+  /** Cards on the Deck still without a Translation. */
+  remaining: number;
+  /** The day's cap stopped the model drafting some of them. */
+  capped: boolean;
+  /** Cards the model couldn't be reached for; they stay missing and are tried again later. */
+  failed: number;
+}
