@@ -1,6 +1,6 @@
 # Translations live in their own D1 table, keyed by Oracle ID
 
-Status: Accepted (decided with Melissa, 2026-11-28, in the session planning #53)
+Status: Accepted (decided with Melissa, 2026-11-28, in the session planning #53) Amended by ADR 0157: a card whose every ability is unmodeled isn't known.
 
 Each card's Translation is a row in a new D1 `translations` table keyed by Scryfall Oracle ID, the same key as `cards` (ADR 0044). A row holds the Translation JSON, its schema version, its status (`drafted`, `flagged` or `reviewed`), its source (`rule` or the model that drafted it), an optional note from a flag, and when it was written. One row per card serves every game.
 

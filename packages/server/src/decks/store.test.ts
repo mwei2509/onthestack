@@ -285,6 +285,21 @@ describe('known (ADR 0098, 0148)', () => {
     expect(knownOf((await store.get(deck.id))!.cards)).toEqual({ 'Vona, Butcher of Magan': false, 'Sol Ring': false });
   });
 
+  it('is false when every ability is unmodeled, and true for a card with nothing to model (ADR 0157)', async () => {
+    const store = deckStore();
+    const deck = await store.importList('Vona', '1x Vona, Butcher of Magan (lcc) 293 [Commander]\n1 Sol Ring');
+    await putTranslation(env.DB, { oracleId: VONA.oracleId, abilities: [{ id: 'vona#1', kind: 'unmodeled', text: '...' }], status: 'drafted', source: 'claude' }, now);
+    await putTranslation(env.DB, { oracleId: SOL_RING.oracleId, abilities: [], status: 'drafted', source: 'rule' }, now);
+    expect(knownOf((await store.get(deck.id))!.cards)).toEqual({ 'Vona, Butcher of Magan': false, 'Sol Ring': true });
+
+    await putTranslation(
+      env.DB,
+      { oracleId: VONA.oracleId, abilities: [{ id: 'vona#1', kind: 'unmodeled', text: '...' }, { id: 'vona#2', kind: 'mana', note: 'x' }], status: 'drafted', source: 'claude' },
+      now,
+    );
+    expect(knownOf((await store.get(deck.id))!.cards)['Vona, Butcher of Magan']).toBe(true);
+  });
+
   it('ignores a Translation stored for an older schema version', async () => {
     const store = deckStore();
     const deck = await store.importList('Rocks', '1 Sol Ring');

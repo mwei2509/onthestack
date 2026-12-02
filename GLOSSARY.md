@@ -168,7 +168,7 @@ One edition of a card, with its own art, set and collector number. A Deck can na
 _Avoid_: version, edition, print
 
 **Translation**:
-The app's understanding of what a card's triggered and static abilities do, derived once per card from its Oracle text and shared by every game. Written by a rule for cards with nothing to translate, otherwise drafted by Haiku, and stored per Oracle ID; a flagged one isn't used (ADR 0148–0153).
+The app's understanding of what a card's triggered and static abilities do, derived once per card from its Oracle text and shared by every game. Written by a rule for cards with nothing to translate, otherwise drafted by Haiku, and stored per Oracle ID; a flagged one isn't used (ADR 0148–0153), and a card whose every ability is unmodeled isn't known (ADR 0157).
 _Avoid_: template, parse, tagging
 
 **Ability definition**:
