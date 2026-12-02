@@ -1,5 +1,7 @@
+import { claudeProvider } from '@onthestack/interpreter';
 import { ACCOUNT_PATH, handleAccount } from './accounts/routes.js';
 import { AUTOCOMPLETE_PATH, handleAutocomplete } from './cards/autocomplete.js';
+import { DEFAULT_DAILY_CAP, DRAFT_PATH, handleDraft } from './cards/drafting.js';
 import { IMAGE_PATH, serveImage } from './cards/images.js';
 import { createCardStore } from './cards/store.js';
 import { GAME_CODE, newGameCode } from './codes.js';
@@ -52,6 +54,19 @@ export default {
         now: () => new Date(),
         newId: () => crypto.randomUUID(),
         limit: async (key) => (await env.AUTH_LIMITER.limit({ key })).success,
+      });
+    }
+
+    const draft = DRAFT_PATH.exec(url.pathname);
+    if (draft?.[1]) {
+      return handleDraft(request, draft[1], {
+        db: env.DB,
+        now: () => new Date(),
+        dailyCap: Number(env.TRANSLATION_DAILY_CAP ?? DEFAULT_DAILY_CAP),
+        provider: () => {
+          if (!env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is not set');
+          return claudeProvider({ apiKey: env.ANTHROPIC_API_KEY });
+        },
       });
     }
 
