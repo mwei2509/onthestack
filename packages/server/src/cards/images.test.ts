@@ -25,7 +25,7 @@ async function storePrinting(imageUrl: string | null, backImageUrl: string | nul
 }
 
 beforeEach(async () => {
-  await env.DB.batch([env.DB.prepare('DELETE FROM printings'), env.DB.prepare('DELETE FROM cards')]);
+  await env.DB.batch([env.DB.prepare('DELETE FROM printings'), env.DB.prepare('DELETE FROM translations'), env.DB.prepare('DELETE FROM cards')]);
   const listed = await env.IMAGES.list();
   await env.IMAGES.delete(listed.objects.map((o) => o.key));
 });

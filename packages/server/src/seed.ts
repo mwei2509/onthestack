@@ -3,7 +3,7 @@ import { GAME_CODE } from './codes.js';
 export const SEED_PATH = '/api/dev/seed';
 
 /** The D1 tables a seed carries, parents first so loading never breaks a reference. */
-const TABLES = ['cards', 'printings', 'decks', 'deck_versions', 'deck_version_cards'] as const;
+const TABLES = ['cards', 'translations', 'printings', 'decks', 'deck_versions', 'deck_version_cards'] as const;
 
 export interface Seed {
   format: 1;
@@ -40,6 +40,7 @@ async function readSeed(env: SeedEnv, codes: string[]): Promise<Seed | string> {
   const used = 'SELECT oracle_id FROM deck_version_cards';
   const tables: Seed['tables'] = {
     cards: await rows(`SELECT * FROM cards WHERE oracle_id IN (${used}) ORDER BY oracle_id`),
+    translations: await rows(`SELECT * FROM translations WHERE oracle_id IN (${used}) ORDER BY oracle_id`),
     printings: await rows('SELECT * FROM printings WHERE scryfall_id IN (SELECT scryfall_id FROM deck_version_cards) ORDER BY scryfall_id'),
     decks: await rows('SELECT * FROM decks ORDER BY id'),
     deck_versions: await rows('SELECT * FROM deck_versions ORDER BY id'),

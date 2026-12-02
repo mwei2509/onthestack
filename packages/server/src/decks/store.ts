@@ -1,4 +1,5 @@
 import type { CardRequest, CardStore, ResolvedCard } from '../cards/store.js';
+import { TRANSLATION_SCHEMA_VERSION } from '../cards/translations.js';
 import { entriesOf, type ArchidektDeck } from './archidekt.js';
 import type { DeckCard, DeckDetail, DeckSummary, UnmatchedLine } from './api.js';
 import { colorIdentityOf, groupOf, isLegendary } from './groups.js';
@@ -71,6 +72,7 @@ interface CardRow {
   power: string | null;
   toughness: string | null;
   loyalty: string | null;
+  known: number;
 }
 
 interface SummaryRow {
@@ -140,10 +142,12 @@ const SELECT_CARD_ROWS = `
     c.data ->> '$.oracle_text' AS oracle_text, ${FACE_TEXTS} AS face_texts,
     coalesce(c.data ->> '$.power', c.data ->> '$.card_faces[0].power') AS power,
     coalesce(c.data ->> '$.toughness', c.data ->> '$.card_faces[0].toughness') AS toughness,
-    coalesce(c.data ->> '$.loyalty', c.data ->> '$.card_faces[0].loyalty') AS loyalty
+    coalesce(c.data ->> '$.loyalty', c.data ->> '$.card_faces[0].loyalty') AS loyalty,
+    coalesce(t.status != 'flagged', 0) AS known
   FROM deck_version_cards dc
   JOIN cards c ON c.oracle_id = dc.oracle_id
-  LEFT JOIN printings p ON p.scryfall_id = dc.scryfall_id`;
+  LEFT JOIN printings p ON p.scryfall_id = dc.scryfall_id
+  LEFT JOIN translations t ON t.oracle_id = dc.oracle_id AND t.schema_version = ${TRANSLATION_SCHEMA_VERSION}`;
 
 function deckCard(r: CardRow): DeckCard {
   return {
@@ -163,7 +167,7 @@ function deckCard(r: CardRow): DeckCard {
     ...(r.power !== null ? { power: r.power } : {}),
     ...(r.toughness !== null ? { toughness: r.toughness } : {}),
     ...(r.loyalty !== null ? { loyalty: r.loyalty } : {}),
-    known: false,
+    known: r.known === 1,
   };
 }
 
