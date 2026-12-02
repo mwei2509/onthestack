@@ -14,6 +14,21 @@ const cards: Record<string, CardDefinition> = {
   'Grizzly Bears': creature('Grizzly Bears', 2, 2),
   'Silvercoat Lion': creature('Silvercoat Lion', 2, 2),
   'Lightning Bolt': { name: 'Lightning Bolt', types: ['Instant'], abilities: [] },
+  "Ajani's Pridemate": {
+    ...creature("Ajani's Pridemate", 2, 2),
+    abilities: [{ id: 'ajanis-pridemate#1', kind: 'triggered', optional: true, when: { event: 'LifeChanged', player: 'you', gained: true }, effect: [{ gameAction: 'counters', object: 'self', kind: '+1/+1', amount: 1 }] }],
+  },
+  'Coastal Piracy': {
+    name: 'Coastal Piracy',
+    types: ['Enchantment'],
+    abilities: [{
+      id: 'coastal-piracy#1',
+      kind: 'triggered',
+      optional: true,
+      when: { event: 'DamageDealt', combat: true, player: 'opponent', object: { types: ['Creature'], controller: 'you' } },
+      effect: [{ oracle: 'Whenever a creature you control deals combat damage to an opponent, you may draw a card.' }],
+    }],
+  },
   'Blood Artist': {
     ...creature('Blood Artist', 0, 1),
     abilities: [{
@@ -110,6 +125,33 @@ describe('readbackNotes', () => {
     s.say(1, 'declareBlockers', 'B', { type: 'noBlock' });
     const [note] = notesOf(s.runUntil(1, 'main2'));
     expect(note!.effects.at(-1)).toEqual({ type: 'lost', playerId: 'B', reason: 'life' });
+  });
+
+  it("keeps a trigger's note that only has Oracle reminders, with the card and controller (ADR 0155)", () => {
+    const s = scenario({ seats: ['theo', 'ana'], life: 20, cards });
+    s.battlefield('theo', 'Coastal Piracy');
+    const lion = s.battlefield('theo', 'Silvercoat Lion');
+    s.say(1, 'declareAttackers', 'theo', { type: 'attack', attacks: [{ attackerId: lion, target: 'ana' }] });
+    s.say(1, 'declareBlockers', 'ana', { type: 'noBlock' });
+    const piracy = notesOf(s.runUntil(1, 'main2')).find((n) => 'stackItem' in n.cause && n.cause.card === 'Coastal Piracy');
+    expect(piracy).toMatchObject({
+      cause: { card: 'Coastal Piracy', controllerId: 'theo', optional: true },
+      entry: { playerStatement: 's1' },
+      effects: [],
+      reminders: [{ card: 'Coastal Piracy', controllerId: 'theo', oracle: 'Whenever a creature you control deals combat damage to an opponent, you may draw a card.' }],
+    });
+  });
+
+  it('marks a "you may" trigger as optional, with what it applied (ADR 0140, 0155)', () => {
+    const s = scenario({ seats: ['melissa', 'tester'], life: 20, cards });
+    const pridemate = s.battlefield('melissa', "Ajani's Pridemate");
+    s.say(1, 'main1', 'melissa', { type: 'life', playerId: 'melissa', delta: 2 });
+    const [note] = notesOf(s.runUntil(1, 'main2'));
+    expect(note).toEqual({
+      cause: { stackItem: expect.any(String), kind: 'trigger', card: "Ajani's Pridemate", controllerId: 'melissa', status: 'resolved', optional: true },
+      entry: { playerStatement: 's1' },
+      effects: [{ type: 'counters', target: { objectId: pridemate, card: "Ajani's Pridemate" }, kind: '+1/+1', delta: 1 }],
+    });
   });
 
   it('gives turn structure no notes', () => {

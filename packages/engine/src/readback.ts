@@ -19,7 +19,8 @@ export type NoteEffect =
 
 export type NoteCause =
   | { combatDamage: 'firstStrikeDamage' | 'combatDamage' }
-  | { stackItem: StackItemId; kind: StackItem['kind']; card: CardName; controllerId: PlayerId; status: 'resolved' | 'fizzled' | 'conditionNotMet' }
+  /** `optional`: a "you may" trigger, applied unless a player says otherwise (ADR 0140, 0155). */
+  | { stackItem: StackItemId; kind: StackItem['kind']; card: CardName; controllerId: PlayerId; status: 'resolved' | 'fizzled' | 'conditionNotMet'; optional?: true }
   /** What the engine added on top of a statement's or BoardCorrection's own effects, such as a death or lifelink. */
   | { followsFrom: 'statement' | 'boardCorrection' }
   | { stateBased: true };
@@ -32,6 +33,15 @@ export interface ReadbackNote {
   cause: NoteCause;
   entry: { playerStatement: PlayerStatementId } | { step: Step };
   effects: NoteEffect[];
+  /** What the card says the engine doesn't apply, as its Oracle sentences (ADR 0141, 0155). */
+  reminders?: Reminder[];
+}
+
+/** An Oracle sentence shown on a note, with the card and controller it comes from. */
+export interface Reminder {
+  card: CardName;
+  controllerId: PlayerId;
+  oracle: string;
 }
 
 type Owner = { note: string } | { direct: string } | 'none';
@@ -45,7 +55,7 @@ type Owner = { note: string } | { direct: string } | 'none';
 export function readbackNotes(turnStart: GameState, events: GameEvent[]): ReadbackNote[] {
   const byId = new Map<GameEventId, GameEvent>(events.map((e) => [e.id, e]));
   const names = new Map<ObjectId, CardName>(Object.values(turnStart.permanents).map((p) => [p.id, p.card]));
-  const stackItems = new Map<StackItemId, { created: GameEvent; kind: StackItem['kind']; card: CardName; controllerId: PlayerId }>();
+  const stackItems = new Map<StackItemId, { created: GameEvent; kind: StackItem['kind']; card: CardName; controllerId: PlayerId; optional?: true; reminders?: string[] }>();
   const owners = new Map<GameEventId, Owner>();
   const notes = new Map<string, ReadbackNote>();
   let step: Step = turnStart.turn.step;
@@ -61,6 +71,7 @@ export function readbackNotes(turnStart: GameState, events: GameEvent[]): Readba
     if ('gameEvent' in c) return entryOf(c.gameEvent, seen);
     if ('stackItem' in c) return entryOf(stackItems.get(c.stackItem)?.created.id, seen);
     if (c.rule === 'stateBasedAction') return entryOf(c.after ?? (e.type === 'ZoneChanged' ? e.moves.find((m) => m.after)?.after : undefined), seen);
+    if (c.rule === 'combatDamage') return entryOf(lastAttack?.id, seen);
     return undefined;
   };
   const entry = (statement: PlayerStatementId | undefined): ReadbackNote['entry'] => (statement ? { playerStatement: statement } : { step });
@@ -90,10 +101,15 @@ export function readbackNotes(turnStart: GameState, events: GameEvent[]): Readba
     if ('playerStatement' in c) owner = { direct: `statement:${c.playerStatement}` };
     else if ('stackItem' in c) {
       const item = stackItems.get(c.stackItem);
-      owner = open(`stack:${c.stackItem}`, () => ({
-        cause: { stackItem: c.stackItem, kind: item?.kind ?? 'spell', card: item?.card ?? c.stackItem, controllerId: item?.controllerId ?? '', status: 'resolved' },
-        entry: entry(entryOf(item?.created.id)),
-      }));
+      owner = open(`stack:${c.stackItem}`, () => {
+        const card = item?.card ?? c.stackItem;
+        const controllerId = item?.controllerId ?? '';
+        return {
+          cause: { stackItem: c.stackItem, kind: item?.kind ?? 'spell', card, controllerId, status: 'resolved', ...(item?.optional ? { optional: true as const } : {}) },
+          entry: entry(entryOf(item?.created.id)),
+          ...(item?.reminders?.length ? { reminders: item.reminders.map((oracle) => ({ card, controllerId, oracle })) } : {}),
+        };
+      });
     } else if ('gameEvent' in c) {
       const parent = ownerOf(c.gameEvent) ?? 'none';
       const lifelink = e.type === 'LifeChanged' && e.reason === 'gain' && byId.get(c.gameEvent)?.type === 'DamageDealt';
@@ -101,7 +117,7 @@ export function readbackNotes(turnStart: GameState, events: GameEvent[]): Readba
     } else if (c.rule === 'combatDamage') {
       owner = open(`combat:${e.id}`, () => ({
         cause: { combatDamage: step === 'firstStrikeDamage' ? 'firstStrikeDamage' : 'combatDamage' },
-        entry: entry(lastAttack ? entryOf(lastAttack.id) : undefined),
+        entry: entry(entryOf(e.id)),
       }));
     } else if (c.rule === 'boardCorrection') owner = { direct: `boardCorrection:${e.id}` };
     else if (c.rule === 'turnStructure') owner = 'none';
@@ -132,7 +148,14 @@ export function readbackNotes(turnStart: GameState, events: GameEvent[]): Readba
         names.set(e.stackItemId, e.card);
         return;
       case 'AbilityTriggered':
-        stackItems.set(e.stackItem.id, { created: e, kind: e.stackItem.kind, card: e.stackItem.source.card, controllerId: e.stackItem.controllerId });
+        stackItems.set(e.stackItem.id, {
+          created: e,
+          kind: e.stackItem.kind,
+          card: e.stackItem.source.card,
+          controllerId: e.stackItem.controllerId,
+          ...(e.stackItem.optional ? { optional: true as const } : {}),
+          ...(e.stackItem.reminders ? { reminders: e.stackItem.reminders } : {}),
+        });
         names.set(e.stackItem.id, e.stackItem.source.card);
         return;
       case 'StackItemResolved': {
@@ -176,5 +199,5 @@ export function readbackNotes(turnStart: GameState, events: GameEvent[]): Readba
     }
   }
 
-  return [...notes.values()].filter((n) => n.effects.length > 0 || ('stackItem' in n.cause && n.cause.status !== 'resolved'));
+  return [...notes.values()].filter((n) => n.effects.length > 0 || n.reminders?.length || ('stackItem' in n.cause && n.cause.status !== 'resolved'));
 }
