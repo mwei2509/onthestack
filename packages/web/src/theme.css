@@ -2373,6 +2373,16 @@ h1.title {
   font-size: 13px;
 }
 
+.note-reminder {
+  font-style: italic;
+  color: var(--text-2);
+}
+
+.note-reminder-from {
+  font-style: normal;
+  font-weight: 600;
+}
+
 .log-note-label {
   font-size: 11px;
   letter-spacing: 0.04em;
