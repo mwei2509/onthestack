@@ -51,10 +51,11 @@ export function describeNote(note: ReadbackNote, names: Names): string[] {
   const c = note.cause;
 
   if ('stackItem' in c) {
-    const head = `${c.card} (${names.player(c.controllerId)})`;
+    const head = `${c.card} (${names.player(c.controllerId)})${c.optional ? ' · you may' : ''}`;
     if (c.status === 'fizzled') return [`${head}: did nothing, its targets are gone`];
     if (c.status === 'conditionNotMet') return [`${head}: did nothing, its condition wasn't met`];
-    return [`${head}: ${[...words(note.effects), ...died].join(', ')}`];
+    const did = [...words(note.effects), ...died];
+    return [did.length ? `${head}: ${did.join(', ')}` : head];
   }
 
   if ('combatDamage' in c) {
@@ -75,6 +76,17 @@ export function describeNote(note: ReadbackNote, names: Names): string[] {
 
   const lines = words(note.effects).map((l) => l.charAt(0).toUpperCase() + l.slice(1));
   return [...lines, ...died];
+}
+
+/**
+ * A note's Oracle reminders (ADR 0155, 0156): a trigger's own are its card's words alone, under its header; any other
+ * card's are named, as "Cleric Class (melissa)".
+ */
+export function describeReminders(note: ReadbackNote, names: Names): { from?: string; oracle: string }[] {
+  const own = 'stackItem' in note.cause ? note.cause : undefined;
+  return (note.reminders ?? []).map((r) =>
+    own && r.card === own.card && r.controllerId === own.controllerId ? { oracle: r.oracle } : { from: `${r.card} (${names.player(r.controllerId)})`, oracle: r.oracle },
+  );
 }
 
 /**

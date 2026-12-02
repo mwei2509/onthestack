@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Sheet } from '../../decks/parts.js';
 import type { ScreenProps } from '../useGame.js';
 import { describeEntry, namesFor } from './describe.js';
-import { describeNote, noteSpeaker, noteStep, placeNotes } from './notes.js';
+import { describeNote, describeReminders, noteSpeaker, noteStep, placeNotes } from './notes.js';
 import type { NoteTray } from './useNoteTray.js';
 import { openWarnings, placeTasks, placeWarnings, undoneTasks } from './warnings.js';
 
@@ -93,6 +93,7 @@ export function NoteCard({ note, view, game, onDismiss, speakAs }: { note: Readb
         {describeNote(note, namesFor(view)).map((l, i) => (
           <span key={i}>{l}</span>
         ))}
+        <NoteReminders note={note} view={view} />
       </div>
       <div className="note-card-actions">
         {game && (
@@ -165,18 +166,35 @@ function TaskNote({ task, view }: { task: TableView['playerTasks'][number]; view
   );
 }
 
+/** A note's Oracle reminders, as quoted card text rather than something the app did (ADR 0155, 0156). */
+function NoteReminders({ note, view }: { note: ReadbackNote; view: TableView }) {
+  const reminders = describeReminders(note, namesFor(view));
+  if (reminders.length === 0) return null;
+  return (
+    <>
+      {reminders.map((r, i) => (
+        <span key={i} className="note-reminder">
+          {r.from && <span className="note-reminder-from">{r.from}: </span>}
+          <q>{r.oracle}</q>
+        </span>
+      ))}
+    </>
+  );
+}
+
 /** What the app applied on its own, under the line that led to it (ADR 0134, 0136). */
 function NoteLine({ note, view, game, speakAs }: { note: ReadbackNote; view: TableView; game?: ScreenProps['game']; speakAs?: { id: string; name: string } }) {
   const [saying, setSaying] = useState(false);
   const lines = describeNote(note, namesFor(view));
   const step = noteStep(note);
-  if (lines.length === 0) return null;
+  if (lines.length === 0 && !note.reminders?.length) return null;
   return (
     <div className="log-note">
       <span className="log-note-label display">{step ? `App · ${step}` : 'App'}</span>
       {lines.map((l, i) => (
         <span key={i}>{l}</span>
       ))}
+      <NoteReminders note={note} view={view} />
       {game && (
         <button className="btn btn-text log-note-action" onClick={() => setSaying(true)}>
           Not right
