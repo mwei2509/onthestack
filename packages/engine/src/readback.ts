@@ -3,6 +3,9 @@ import type { GameEvent, ZoneMoveReason } from './events.js';
 import type { CardName, GameEventId, ObjectId, PlayerId, PlayerStatementId, StackItemId } from './ids.js';
 import type { Effect, GameState, StackItem } from './state.js';
 import type { Step, Zone } from './steps.js';
+import { clone } from './clone.js';
+import { reduceInto } from './reduce.js';
+import { looksBack, scanAlwaysOn } from './triggers.js';
 
 /** A player, or an object with the card it was when the event happened. */
 export type Named = { playerId: PlayerId } | { objectId: ObjectId; card?: CardName };
@@ -23,7 +26,9 @@ export type NoteCause =
   | { stackItem: StackItemId; kind: StackItem['kind']; card: CardName; controllerId: PlayerId; status: 'resolved' | 'fizzled' | 'conditionNotMet'; optional?: true }
   /** What the engine added on top of a statement's or BoardCorrection's own effects, such as a death or lifelink. */
   | { followsFrom: 'statement' | 'boardCorrection' }
-  | { stateBased: true };
+  | { stateBased: true }
+  /** Only an always-on static's reminder, on an event no other note holds (ADR 0156). */
+  | { alwaysOn: true };
 
 /**
  * What the app applied on its own, grouped by cause (ADR 0134): structured, with no text, for devices to word.
@@ -49,8 +54,8 @@ type Owner = { note: string } | { direct: string } | 'none';
 /**
  * Groups a turn's GameEvents into readback notes (ADR 0134, 0135): one per combat damage step and one per resolved
  * Stack item, each with everything that follows from it; one for what the engine added after a statement or
- * BoardCorrection; nothing for turn structure or for what a statement or correction did directly. `turnStart` only
- * supplies the names of permanents that were already on the battlefield.
+ * BoardCorrection; nothing for turn structure or for what a statement or correction did directly. The events are folded
+ * from `turnStart` alongside, so always-on statics' reminders join the note of each event they match (ADR 0156).
  */
 export function readbackNotes(turnStart: GameState, events: GameEvent[]): ReadbackNote[] {
   const byId = new Map<GameEventId, GameEvent>(events.map((e) => [e.id, e]));
@@ -61,6 +66,7 @@ export function readbackNotes(turnStart: GameState, events: GameEvent[]): Readba
   let step: Step = turnStart.turn.step;
   let lastAttack: GameEvent | undefined;
   let previous: Owner = 'none';
+  const board = clone(turnStart);
 
   const entryOf = (id: GameEventId | undefined, seen = new Set<GameEventId>()): PlayerStatementId | undefined => {
     const e = id ? byId.get(id) : undefined;
@@ -126,6 +132,21 @@ export function readbackNotes(turnStart: GameState, events: GameEvent[]): Readba
     owners.set(e.id, owner);
     previous = owner;
     record(e, owner);
+    remind(e, owner);
+  }
+
+  /** Folds the event into the board and adds the reminders of the always-on statics it matches to its note. */
+  function remind(e: GameEvent, owner: Owner) {
+    const before = looksBack(e) ? scanAlwaysOn(board, e) : [];
+    reduceInto(board, e);
+    const found = looksBack(e) ? before : scanAlwaysOn(board, e);
+    if (found.length === 0) return;
+    const target = owner === 'none' ? open(`always:${e.id}`, () => ({ cause: { alwaysOn: true }, entry: { step } })) : 'note' in owner ? owner : following(owner, e);
+    const note = notes.get((target as { note: string }).note)!;
+    for (const r of found) {
+      const reminders = (note.reminders ??= []);
+      if (!reminders.some((x) => x.card === r.card && x.controllerId === r.controllerId && x.oracle === r.oracle)) reminders.push(r);
+    }
   }
 
   /** A death carries what brought it about on each move; without one, the pass belongs with what was just applied. */
