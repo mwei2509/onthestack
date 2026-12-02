@@ -1,5 +1,5 @@
 import type { GameAction } from './actions.js';
-import type { AbilityDefinition, AbilityZone, Amount, Condition, EffectTemplate, EntersUntappedIf, ObjectFilter, ObjectRef, PlayerRef, Range, TriggerCondition, TriggeredAbility } from './cards.js';
+import type { AbilityDefinition, AbilityZone, AlwaysOnAbility, Amount, Condition, EffectTemplate, EntersUntappedIf, ObjectFilter, ObjectRef, PlayerRef, Range, TriggerCondition, TriggeredAbility } from './cards.js';
 import type { GameEvent } from './events.js';
 import type { AbilityId, CardName, ObjectId, PermanentId, PlayerId } from './ids.js';
 import type { GameState, PendingTrigger, Permanent, StackItem } from './state.js';
@@ -58,6 +58,24 @@ export function scanTriggers(state: GameState, event: GameEvent): PendingTrigger
           matched,
         });
       }
+    }
+  }
+  return found;
+}
+
+/**
+ * The always-on statics whose `when` a GameEvent matches, with the Oracle sentence each would show (ADR 0139, 0156).
+ * Called with the same state a trigger scan for that event sees.
+ */
+export function scanAlwaysOn(state: GameState, event: GameEvent): { card: CardName; controllerId: PlayerId; oracle: string }[] {
+  const found: { card: CardName; controllerId: PlayerId; oracle: string }[] = [];
+  for (const source of sources(state)) {
+    for (const ability of state.cards[source.card]?.abilities ?? []) {
+      if (ability.kind !== 'static' || !('oracle' in ability.effect)) continue;
+      const always = ability as AlwaysOnAbility;
+      if (!always.when || (always.zone ?? 'battlefield') !== source.zone) continue;
+      const whens = Array.isArray(always.when) ? always.when : [always.when];
+      if (whens.some((when) => matches(when, event, source, state).length > 0)) found.push({ card: source.card, controllerId: source.controllerId, oracle: always.effect.oracle });
     }
   }
   return found;

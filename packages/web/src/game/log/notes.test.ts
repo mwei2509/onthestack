@@ -1,7 +1,7 @@
 import type { ReadbackNote } from '@onthestack/engine';
 import { describe, expect, it } from 'vitest';
 import type { Names } from './describe.js';
-import { describeNote, netLife, newNoteKeys, noteSpeaker, placeNotes } from './notes.js';
+import { describeNote, describeReminders, netLife, newNoteKeys, noteSpeaker, placeNotes } from './notes.js';
 
 const names: Names = { player: (id) => ({ m: 'melissa', t: 'tester', a: 'Ana', p: 'Priya' })[id] ?? id, object: () => 'a card that left' };
 
@@ -124,5 +124,34 @@ describe('noteSpeaker (ADR 0142)', () => {
 
   it('falls back to the active player', () => {
     expect(noteSpeaker({ cause: { stateBased: true }, entry: { step: 'upkeep' }, effects: [] }, statements, 't')).toBe('t');
+  });
+});
+
+describe('Oracle reminders and "you may" (ADR 0155, 0156)', () => {
+  const piracy: ReadbackNote = {
+    cause: { stackItem: 'k1', kind: 'trigger', card: 'Coastal Piracy', controllerId: 'p', status: 'resolved', optional: true },
+    entry: { playerStatement: 's1' },
+    effects: [],
+    reminders: [{ card: 'Coastal Piracy', controllerId: 'p', oracle: 'Whenever a creature you control deals combat damage to an opponent, you may draw a card.' }],
+  };
+
+  it("gives a reminder-only trigger its header alone, and its own reminder without naming it again", () => {
+    expect(describeNote(piracy, names)).toEqual(['Coastal Piracy (Priya) · you may']);
+    expect(describeReminders(piracy, names)).toEqual([{ oracle: 'Whenever a creature you control deals combat damage to an opponent, you may draw a card.' }]);
+  });
+
+  it('marks a "you may" trigger in its header, before what it did', () => {
+    const pridemate: ReadbackNote = {
+      cause: { stackItem: 'k2', kind: 'trigger', card: "Ajani's Pridemate", controllerId: 'm', status: 'resolved', optional: true },
+      entry: { playerStatement: 's1' },
+      effects: [{ type: 'counters', target: { objectId: 'p1', card: "Ajani's Pridemate" }, kind: '+1/+1', delta: 1 }],
+    };
+    expect(describeNote(pridemate, names)).toEqual(["Ajani's Pridemate (melissa) · you may: Ajani's Pridemate gets 1 +1/+1 counter"]);
+  });
+
+  it("names another card's reminder", () => {
+    const note: ReadbackNote = { cause: { followsFrom: 'statement' }, entry: { playerStatement: 's1' }, effects: [], reminders: [{ card: 'Cleric Class', controllerId: 'm', oracle: 'If you would gain life, you gain that much life plus 1 instead.' }] };
+    expect(describeNote(note, names)).toEqual([]);
+    expect(describeReminders(note, names)).toEqual([{ from: 'Cleric Class (melissa)', oracle: 'If you would gain life, you gain that much life plus 1 instead.' }]);
   });
 });

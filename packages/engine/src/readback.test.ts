@@ -18,6 +18,11 @@ const cards: Record<string, CardDefinition> = {
     ...creature("Ajani's Pridemate", 2, 2),
     abilities: [{ id: 'ajanis-pridemate#1', kind: 'triggered', optional: true, when: { event: 'LifeChanged', player: 'you', gained: true }, effect: [{ gameAction: 'counters', object: 'self', kind: '+1/+1', amount: 1 }] }],
   },
+  'Cleric Class': {
+    name: 'Cleric Class',
+    types: ['Enchantment'],
+    abilities: [{ id: 'cleric-class#1', kind: 'static', when: { event: 'LifeChanged', player: 'you', gained: true }, effect: { oracle: 'If you would gain life, you gain that much life plus 1 instead.' } }],
+  },
   'Coastal Piracy': {
     name: 'Coastal Piracy',
     types: ['Enchantment'],
@@ -151,6 +156,39 @@ describe('readbackNotes', () => {
       cause: { stackItem: expect.any(String), kind: 'trigger', card: "Ajani's Pridemate", controllerId: 'melissa', status: 'resolved', optional: true },
       entry: { playerStatement: 's1' },
       effects: [{ type: 'counters', target: { objectId: pridemate, card: "Ajani's Pridemate" }, kind: '+1/+1', delta: 1 }],
+    });
+  });
+
+  describe('always-on reminders (ADR 0156)', () => {
+    const cleric = { card: 'Cleric Class', controllerId: 'melissa', oracle: 'If you would gain life, you gain that much life plus 1 instead.' };
+
+    it('joins the note of the event it matches', () => {
+      const s = scenario({ seats: ['melissa', 'tester'], life: 20, cards });
+      s.battlefield('melissa', 'Cleric Class');
+      const elenda = s.battlefield('melissa', 'Elenda');
+      s.say(1, 'declareAttackers', 'melissa', { type: 'attack', attacks: [{ attackerId: elenda, target: 'tester' }] });
+      s.say(1, 'declareBlockers', 'tester', { type: 'noBlock' });
+      const [combat] = notesOf(s.runUntil(1, 'main2'));
+      expect(combat).toMatchObject({ cause: { combatDamage: 'combatDamage' }, reminders: [cleric] });
+    });
+
+    it('gets a note of its own under a statement that matched it directly, shown once per note', () => {
+      const s = scenario({ seats: ['melissa', 'tester'], life: 20, cards });
+      s.battlefield('melissa', 'Cleric Class');
+      s.say(1, 'main1', 'melissa', { type: 'life', playerId: 'melissa', delta: 3 });
+      s.say(1, 'main1', 'melissa', { type: 'life', playerId: 'melissa', delta: 1 });
+      expect(notesOf(s.runUntil(1, 'main2'))).toEqual([
+        { cause: { followsFrom: 'statement' }, entry: { playerStatement: 's1' }, effects: [], reminders: [cleric] },
+        { cause: { followsFrom: 'statement' }, entry: { playerStatement: 's2' }, effects: [], reminders: [cleric] },
+      ]);
+    });
+
+    it("stays quiet when nothing matches, or the card isn't out", () => {
+      const s = scenario({ seats: ['melissa', 'tester'], life: 20, cards });
+      s.battlefield('tester', 'Cleric Class');
+      s.say(1, 'main1', 'melissa', { type: 'life', playerId: 'melissa', delta: 3 });
+      s.say(1, 'main1', 'melissa', { type: 'life', playerId: 'tester', delta: -2 });
+      expect(notesOf(s.runUntil(1, 'main2'))).toEqual([]);
     });
   });
 
