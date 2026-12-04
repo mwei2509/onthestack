@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeAction, describeEntry, type Names } from './describe.js';
+import { describeAction, describeEntry, namesFor, type Names } from './describe.js';
 
 const names: Names = {
   player: (id) => ({ p1: 'Theo', p2: 'Elena' })[id] ?? id,
@@ -25,5 +25,18 @@ describe('describing entries', () => {
     const entry = { step: 'upkeep' as const, playerId: 'p1', gameAction: { type: 'noBlock' as const }, from: [] };
     expect(describeEntry(entry, names, 'upkeep')).toBe("Theo doesn't block");
     expect(describeEntry(entry, names, 'main1')).toBe("Theo doesn't block (Upkeep)");
+  });
+});
+
+describe('namesFor', () => {
+  const players = { p1: { name: 'melissa' }, p2: { name: 'thor' } } as unknown as Parameters<typeof namesFor>[0]['players'];
+
+  it('names a card that left by its card, not by the seat that shares its ID (ADR 0159, game BLAZE-LAKE-22)', () => {
+    const names = namesFor({ players, cardNames: { p2: 'Soul Warden', p5: 'Eldrazi Devastator' } });
+    expect(describeAction({ type: 'block', blocks: [{ blockerId: 'p2', attackerId: 'p5' }] }, 'p1', names)).toBe('Soul Warden blocks Eldrazi Devastator');
+  });
+
+  it('never falls back to a player for an unknown object', () => {
+    expect(namesFor({ players, cardNames: {} }).object('p2')).toBe('a card that left');
   });
 });
