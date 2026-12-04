@@ -2,7 +2,7 @@
 
 Status: Accepted (decided with Melissa, 2026-11-27, in the session grilling #173)
 
-Amends ADR 0057, whose examples only covered triggers.
+Amends ADR 0057, whose examples only covered triggers. Amended by ADR 0160 (damage that tramples over is tagged "trample:").
 
 Everything the engine applies on its own that changes the board gets a readback note:
 
