@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { More } from '../icons.js';
-import { DeckApiError, deleteDeck, fixLine, getDeck, markCommanders, renameDeck, skipLine, type DeckDetail } from './api.js';
+import { DeckApiError, deleteDeck, draftTranslations, fixLine, getDeck, markCommanders, renameDeck, skipLine, type DeckDetail } from './api.js';
 import { CommanderPicker } from './CommanderPicker.js';
 import { DeckCards } from './DeckCards.js';
+import { draftUntilDone, withKnown } from './drafting.js';
 import { Gems, IdentityWash } from './identity.js';
 import { LoadError, PageHeader, Sheet } from './parts.js';
 import { ProblemLine } from './ProblemLine.js';
@@ -25,6 +26,21 @@ export function DeckPage() {
     getDeck(id).then(setDeck, (e: unknown) => setError(e instanceof DeckApiError ? e.message : "Couldn't load the deck."));
   }, [id]);
   useEffect(load, [load]);
+
+  // Opening a Deck, including straight after its import, teaches the app its cards in batches (ADR 0150).
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh = () => {
+      getDeck(id).then(
+        (fresh) => {
+          if (!controller.signal.aborted) setDeck((shown) => (shown ? withKnown(shown, fresh) : fresh));
+        },
+        () => {},
+      );
+    };
+    void draftUntilDone(() => draftTranslations(id), refresh, controller.signal);
+    return () => controller.abort();
+  }, [id]);
 
   /** Runs a change, showing what the server says if it fails. A Deck someone else changed is reloaded. */
   const act = async (change: () => Promise<DeckDetail | null>) => {

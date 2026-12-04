@@ -1,6 +1,6 @@
-import type { DeckDetail, DeckSummary } from '@onthestack/server/decks';
+import type { DeckDetail, DeckSummary, DraftResult } from '@onthestack/server/decks';
 
-export type { DeckCard, DeckDetail, DeckSummary, UnmatchedLine } from '@onthestack/server/decks';
+export type { DeckCard, DeckDetail, DeckSummary, DraftResult, UnmatchedLine } from '@onthestack/server/decks';
 
 /** A failed request, carrying the server's message when it sent one. */
 export class DeckApiError extends Error {}
@@ -39,3 +39,4 @@ export const skipLine = (id: string, index: number, was: string) =>
   send<DeckDetail>(`/api/decks/${encodeURIComponent(id)}/unmatched/${index}`, 'POST', { action: 'skip', was });
 export const suggestNames = async (q: string, signal: AbortSignal) =>
   (await call<{ names: string[] }>(`/api/cards/autocomplete?q=${encodeURIComponent(q)}`, { signal })).names;
+export const draftTranslations = (id: string) => send<DraftResult>(`/api/decks/${encodeURIComponent(id)}/translations`, 'POST');
