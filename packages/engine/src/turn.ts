@@ -4,7 +4,7 @@ import { clone } from './clone.js';
 import { dealCombatDamage, endCombat, firstStrikeStepNeeded, menaceShortOfBlockers } from './combat.js';
 import { emit } from './emit.js';
 import type { Cause, GameEvent, TableEvent, TableEventDraft } from './events.js';
-import type { PermanentId, PlayerId, PlayerStatementId } from './ids.js';
+import type { CardName, ObjectId, PermanentId, PlayerId, PlayerStatementId } from './ids.js';
 import { settle } from './settle.js';
 import type { GameState, Permanent, StackItem } from './state.js';
 import { stats, type Stats } from './stats.js';
@@ -236,6 +236,8 @@ export interface TableView {
   warnings: RulesWarning[];
   /** The Steps still to come this turn (`stepsAhead`), so screens can name the next one without running the engine. */
   stepsAhead: Step[];
+  /** Every object seen this turn by its card, including ones that have since left, so the log keeps their names (ADR 0159). */
+  cardNames: Record<ObjectId, CardName>;
 }
 
 /** What every screen shows for a replay result. */
@@ -274,7 +276,20 @@ export function tableView(result: ReplayResult): TableView {
     reminders: [...stepReminders(state), ...combatReminders(state)],
     warnings: result.warnings,
     stepsAhead: stepsAhead(state),
+    cardNames: cardNames(result),
   };
+}
+
+function cardNames({ state, events }: ReplayResult): TableView['cardNames'] {
+  const names: TableView['cardNames'] = {};
+  for (const e of events) {
+    if (e.type === 'ZoneChanged') for (const m of e.moves) if (m.objectId) names[m.objectId] = m.card;
+    if (e.type === 'SpellCast') names[e.stackItemId] = e.card;
+    if (e.type === 'AbilityTriggered') names[e.stackItem.id] = e.stackItem.source.card;
+  }
+  for (const p of Object.values(state.permanents)) names[p.id] = p.card;
+  for (const item of state.stack) names[item.id] = item.source.card;
+  return names;
 }
 
 function playerTasks(tableEvents: TableEvent[]): TableView['playerTasks'] {

@@ -7,12 +7,11 @@ export interface Names {
   object: (id: string) => string;
 }
 
-export function namesFor(view: TableView): Names {
-  const cards = new Map(view.permanents.map((p) => [p.id, p.card]));
-  for (const item of view.stack) cards.set(item.id, item.source.card);
+export function namesFor(view: Pick<TableView, 'players' | 'cardNames'>): Names {
   return {
     player: (id) => view.players[id]?.name ?? id,
-    object: (id) => cards.get(id) ?? (view.players[id]?.name ?? 'a card that left'),
+    // Seats and permanents are both numbered `p1`, `p2`…, so an object's ID must never be looked up among the players.
+    object: (id) => view.cardNames[id] ?? 'a card that left',
   };
 }
 

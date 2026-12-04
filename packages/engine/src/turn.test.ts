@@ -121,6 +121,14 @@ describe('the example game (docs/engine-model.md section 11), M1 timelines', () 
     expect(Object.fromEntries(Object.values(result.state.players).map((p) => [p.id, p.life]))).toEqual({ theo: 38, michael: 39, melissa: 41, elena: 41 });
   });
 
+  it('names the cards seen this turn, including one destroyed since (ADR 0159)', () => {
+    expect(view.cardNames.p2).toBe('Hinterland Sanctifier');
+    expect(result.state.permanents.p13).toBeUndefined();
+    expect(view.cardNames.p13).toBe('Authority of the Consuls');
+    const cast = result.events.find((e) => e.type === 'SpellCast');
+    expect(cast?.type === 'SpellCast' && view.cardNames[cast.stackItemId]).toBe('Disenchant');
+  });
+
   it('has the right cards in every zone', () => {
     expect(result.state.graveyards).toEqual({ theo: ['Fatal Push', 'Disenchant'], michael: ['Goblin Guide'], melissa: ['Authority of the Consuls'], elena: [] });
     expect(result.state.exile).toEqual([{ card: 'Haliya, Guided by Light', ownerId: 'theo' }]);
