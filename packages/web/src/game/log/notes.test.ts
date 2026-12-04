@@ -33,6 +33,27 @@ describe('describeNote (ADR 0134)', () => {
     expect(describeNote(note, names)).toEqual(['Elenda dealt 1 to tester', 'Grizzly Bears dealt 2 to Llanowar Elves', 'Lifelink: melissa gains 1', 'Dies: Llanowar Elves']);
   });
 
+  it('tags what a blocked attacker trampled over (ADR 0160, game BLAZE-LAKE-22)', () => {
+    const devastator = { objectId: 'p5', card: 'Eldrazi Devastator' };
+    const note: ReadbackNote = {
+      cause: { combatDamage: 'combatDamage' },
+      entry: { playerStatement: 's1' },
+      effects: [
+        { type: 'damage', source: devastator, to: { objectId: 'p2', card: 'Soul Warden' }, amount: 1 },
+        { type: 'damage', source: devastator, to: { playerId: 'm' }, amount: 7, trample: true },
+        { type: 'damage', source: { objectId: 'p2', card: 'Soul Warden' }, to: devastator, amount: 1 },
+        { type: 'moved', card: 'Soul Warden', ownerId: 'm', from: 'battlefield', to: 'graveyard', how: 'stateBased' },
+      ],
+    };
+    expect(describeNote(note, names)).toEqual([
+      'Eldrazi Devastator dealt 1 to Soul Warden · trample: 7 to melissa',
+      'Soul Warden dealt 1 to Eldrazi Devastator',
+      'Dies: Soul Warden',
+    ]);
+    const unblocked = { ...note, effects: [{ type: 'damage' as const, source: devastator, to: { playerId: 'm' }, amount: 8, trample: true }] };
+    expect(describeNote(unblocked, names)).toEqual(['Eldrazi Devastator dealt 8 to melissa · trample']);
+  });
+
   it('reads a trigger as its card and controller, then what it did', () => {
     const note: ReadbackNote = {
       cause: { stackItem: 'k2', kind: 'trigger', card: 'Blood Artist', controllerId: 'p', status: 'resolved' },

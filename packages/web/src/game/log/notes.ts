@@ -41,8 +41,8 @@ function effectWords(e: NoteEffect, names: Names): string | null {
 }
 
 /**
- * A readback note in words (ADR 0134): a combat note gets a line per attacker, with lifelink on the line when there's
- * only one, and deaths at the end; a Stack item's note is one line after its card and controller.
+ * A readback note in words (ADR 0134): a combat note gets a line per attacker, with what it trampled over tagged
+ * (ADR 0160), lifelink on the line when there's only one, and deaths at the end; a Stack item's note is one line after its card and controller.
  */
 export function describeNote(note: ReadbackNote, names: Names): string[] {
   const deaths = note.effects.flatMap((e) => (e.type === 'moved' && e.from === 'battlefield' && e.to === 'graveyard' ? [e.card] : []));
@@ -59,13 +59,18 @@ export function describeNote(note: ReadbackNote, names: Names): string[] {
   }
 
   if ('combatDamage' in c) {
-    const bySource = new Map<string, string[]>();
+    const bySource = new Map<string, { hits: string[]; trampled: string[] }>();
     for (const e of note.effects) {
       if (e.type !== 'damage') continue;
       const source = who(e.source, names);
-      bySource.set(source, [...(bySource.get(source) ?? []), `${e.amount} to ${who(e.to, names)}`]);
+      const dealt = bySource.get(source) ?? { hits: [], trampled: [] };
+      (e.trample ? dealt.trampled : dealt.hits).push(`${e.amount} to ${who(e.to, names)}`);
+      bySource.set(source, dealt);
     }
-    const lines = [...bySource].map(([source, hits]) => `${source} dealt ${hits.join(' and ')}`);
+    const lines = [...bySource].map(([source, { hits, trampled }]) => {
+      if (hits.length === 0) return `${source} dealt ${trampled.join(' and ')} · trample`;
+      return `${source} dealt ${hits.join(' and ')}${trampled.length ? ` · trample: ${trampled.join(' and ')}` : ''}`;
+    });
     const rest = words(note.effects.filter((e) => e.type !== 'damage'));
     const lifelink = rest.filter((l) => l.startsWith('lifelink: '));
     const others = rest.filter((l) => !l.startsWith('lifelink: '));

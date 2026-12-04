@@ -13,6 +13,7 @@ const cards: Record<string, CardDefinition> = {
   Elenda: creature('Elenda', 1, 1, ['Lifelink']),
   'Grizzly Bears': creature('Grizzly Bears', 2, 2),
   'Silvercoat Lion': creature('Silvercoat Lion', 2, 2),
+  'Eldrazi Devastator': creature('Eldrazi Devastator', 8, 9, ['Trample']),
   'Lightning Bolt': { name: 'Lightning Bolt', types: ['Instant'], abilities: [] },
   "Ajani's Pridemate": {
     ...creature("Ajani's Pridemate", 2, 2),
@@ -63,6 +64,19 @@ describe('readbackNotes', () => {
           { type: 'life', playerId: 'melissa', delta: 1, reason: 'gain', lifelink: true },
         ],
       },
+    ]);
+  });
+
+  it('marks the damage a blocked trampler deals past its blocker (ADR 0160, game BLAZE-LAKE-22)', () => {
+    const s = scenario({ seats: ['thor', 'melissa'], life: 40, cards });
+    const devastator = s.battlefield('thor', 'Eldrazi Devastator');
+    const lion = s.battlefield('melissa', 'Silvercoat Lion');
+    s.say(1, 'declareAttackers', 'thor', { type: 'attack', attacks: [{ attackerId: devastator, target: 'melissa' }] });
+    s.say(1, 'declareBlockers', 'melissa', { type: 'block', blocks: [{ blockerId: lion, attackerId: devastator }] });
+    const [note] = notesOf(s.runUntil(1, 'main2'));
+    expect(note!.effects.filter((e) => e.type === 'damage' && 'objectId' in e.source && e.source.objectId === devastator)).toEqual([
+      { type: 'damage', source: { objectId: devastator, card: 'Eldrazi Devastator' }, to: { objectId: lion, card: 'Silvercoat Lion' }, amount: 2 },
+      { type: 'damage', source: { objectId: devastator, card: 'Eldrazi Devastator' }, to: { playerId: 'melissa' }, amount: 6, trample: true },
     ]);
   });
 
