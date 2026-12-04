@@ -232,7 +232,22 @@ function WarningNote({ w, view, game }: { w: RulesWarning; view: TableView; game
  * read, what the app applied after it and the warnings it raised, then what was tapped (ADR 0106, 0122, 0136). `override`: this device is a seat, so it can choose
  * "Do it anyway".
  */
-export function TurnLogList({ log, view, game, answerQuestions, override }: { log: TurnLog; view: TableView; game?: ScreenProps['game']; answerQuestions?: boolean; override?: boolean }) {
+export function TurnLogList({
+  log,
+  view,
+  game,
+  answerQuestions,
+  override,
+  questionsPinned,
+}: {
+  log: TurnLog;
+  view: TableView;
+  game?: ScreenProps['game'];
+  answerQuestions?: boolean;
+  override?: boolean;
+  /** The open questions are shown above the log instead, as on a Shared screen (#209). */
+  questionsPinned?: boolean;
+}) {
   const names = namesFor(view);
   const taps = log.entries.filter((e) => e.from.length === 0);
   const warned = placeWarnings(view.warnings, log.statements.map((s) => s.id));
@@ -254,7 +269,7 @@ export function TurnLogList({ log, view, game, answerQuestions, override }: { lo
   const lastSaidIn = (from: string[]) => from.reduce((last, id) => ((order.get(id) ?? -1) > (order.get(last) ?? -1) ? id : last), from[0] ?? '');
   return (
     <div className="turn-log">
-      {log.questions.map((q) => (
+      {!questionsPinned && log.questions.map((q) => (
         <QuestionCard key={`${q.kind}:${q.askPlayer}:${q.about.join(',')}`} q={q} view={view} game={answerQuestions ? game : undefined} forAnyone={answerQuestions} />
       ))}
       {warned.top.map((w, i) => (

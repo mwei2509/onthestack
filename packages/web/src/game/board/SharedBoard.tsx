@@ -10,7 +10,8 @@ import { boardPlayers, endedLine, type BoardPlayer } from './model.js';
 import { clockTime, cue, EndedPill, NextStepButton, StepMenuButton, StepStrip, Tag, worstHit } from './parts.js';
 import { StepMenu } from './StepMenu.js';
 import { STEP_NAMES } from './steps.js';
-import { NoteCard, SayFor, TurnLogList } from '../log/TurnLog.js';
+import { NoteCard, QuestionCard, SayFor, TurnLogList } from '../log/TurnLog.js';
+import { useFollowNewest } from '../log/useFollowNewest.js';
 import { noteSpeaker } from '../log/notes.js';
 import { useNoteTray } from '../log/useNoteTray.js';
 import { FieldScreen } from '../field/FieldScreen.js';
@@ -35,6 +36,8 @@ export function SharedBoard({ code, game, update, view }: ScreenProps & { view: 
   const decks = useGameDecks(code);
   const open = { field: setFieldOf, deck: setDeckOf, decks };
   const notes = useNoteTray(update.log, view.turn.number);
+  const follow = useFollowNewest(update.version);
+  const pinnedQuestions = ended ? [] : (update.log?.questions ?? []);
 
   const deckView = (seatId: string) => {
     const deck = decks?.decks.find((d) => d.seatId === seatId);
@@ -123,12 +126,21 @@ export function SharedBoard({ code, game, update, view }: ScreenProps & { view: 
             <h2 className="section-label" style={{ fontSize: 12 }}>
               This turn
             </h2>
-            {!ended &&
-              notes.open.map((n, i) => {
-                const speaker = noteSpeaker(n, update.log!.statements, view.turn.activePlayerId);
-                return <NoteCard key={i} note={n} view={view} game={game} speakAs={{ id: speaker, name: byId[speaker]?.name ?? speaker }} onDismiss={() => notes.dismiss(n)} />;
-              })}
-            <TurnLogList log={update.log} view={view} game={ended ? undefined : game} answerQuestions={!ended} />
+            {(pinnedQuestions.length > 0 || (!ended && notes.open.length > 0)) && (
+              <div className="shared-log-pinned">
+                {pinnedQuestions.map((q) => (
+                  <QuestionCard key={`${q.kind}:${q.askPlayer}:${q.about.join(',')}`} q={q} view={view} game={game} forAnyone />
+                ))}
+                {!ended &&
+                  notes.open.map((n, i) => {
+                    const speaker = noteSpeaker(n, update.log!.statements, view.turn.activePlayerId);
+                    return <NoteCard key={i} note={n} view={view} game={game} speakAs={{ id: speaker, name: byId[speaker]?.name ?? speaker }} onDismiss={() => notes.dismiss(n)} />;
+                  })}
+              </div>
+            )}
+            <div className="shared-log-scroll" ref={follow.ref} onScroll={follow.onScroll}>
+              <TurnLogList log={update.log} view={view} game={ended ? undefined : game} answerQuestions={!ended} questionsPinned={!ended} />
+            </div>
           </aside>
         )}
       </div>

@@ -968,6 +968,9 @@ h1.title {
 
 /* Shared screen board */
 .shared-board {
+  /* One screen tall, so the log panel scrolls inside itself instead of growing the page (#209). */
+  height: 100dvh;
+  min-height: 0;
   gap: 14px;
   padding-top: 16px;
   background: radial-gradient(70% 60% at 50% 50%, #2a1f33 0%, #17121c 60%, #0d0a10 100%);
@@ -2433,7 +2436,7 @@ h1.title {
 .shared-log {
   width: 300px;
   flex-shrink: 0;
-  overflow-y: auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -2443,7 +2446,30 @@ h1.title {
   box-shadow: inset 0 0 0 1px var(--line-2);
 }
 
+.shared-log-pinned {
+  flex-shrink: 0;
+  max-height: 50%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shared-log-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 @media (max-width: 860px) {
+  .shared-board {
+    height: auto;
+    min-height: 100dvh;
+  }
+  /* Stacked above the log, the seats take their own height; the page scrolls instead of squashing them. */
+  .shared-seats {
+    flex: 0 0 auto;
+  }
   .shared-body {
     flex-direction: column;
   }
