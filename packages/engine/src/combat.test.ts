@@ -4,7 +4,7 @@ import type { GameAction } from './actions.js';
 import { applyAction } from './apply.js';
 import type { CardDefinition } from './cards.js';
 import { dealCombatDamage, endCombat, firstStrikeStepNeeded } from './combat.js';
-import type { GameEvent } from './events.js';
+import type { DamageItem, GameEvent } from './events.js';
 import { clone } from './clone.js';
 import { emit } from './emit.js';
 import { createGame } from './game.js';
@@ -211,6 +211,19 @@ describe('combat damage', () => {
     const trampler = board([['Colossal Dreadmaw', 'theo'], ['Grizzly Bears', 'michael'], ['Grizzly Bears', 'michael']]);
     const r = damage(blocked(trampler));
     expect(life(r.state).michael).toBe(38);
+  });
+
+  it('marks only the damage a blocked trampler assigns past its blockers as trample (ADR 0160)', () => {
+    const attack = (blockers: number) => {
+      const s = board([['Colossal Dreadmaw', 'theo'], ['Grizzly Bears', 'michael']]);
+      return dealCombatDamage(act(s, [
+        [{ type: 'attack', attacks: [{ attackerId: 'p1', target: 'michael' }] }, 'theo'],
+        ...(blockers ? [[{ type: 'block', blocks: [{ blockerId: 'p2', attackerId: 'p1' }] }, 'michael'] satisfies [GameAction, string]] : []),
+      ]).state, 'combatDamage').events.flatMap((e) => (e.type === 'DamageDealt' ? e.damage : []));
+    };
+    const trampled = (items: DamageItem[]) => items.map((d) => [d.sourceId, d.amount, d.trample ?? false]);
+    expect(trampled(attack(1))).toEqual([['p1', 2, false], ['p1', 4, true], ['p2', 2, false]]);
+    expect(trampled(attack(0))).toEqual([['p1', 6, false]]);
   });
 
   it('a stated division overrides the default, with a RulesWarning if it doesn’t add up', () => {

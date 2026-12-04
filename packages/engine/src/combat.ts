@@ -144,8 +144,8 @@ export function dealCombatDamage(state: GameState, step: DamageStep): CombatResu
   warnings.push(...menaceWarnings(draft, step));
 
   const damage: DamageItem[] = [];
-  const add = (source: Permanent, recipient: DamageItem['recipient'], amount: number) => {
-    if (amount > 0) damage.push({ sourceId: source.id, recipient, amount, combat: true, deathtouch: has(source, draft, 'Deathtouch') });
+  const add = (source: Permanent, recipient: DamageItem['recipient'], amount: number, trampled = false) => {
+    if (amount > 0) damage.push({ sourceId: source.id, recipient, amount, combat: true, deathtouch: has(source, draft, 'Deathtouch'), ...(trampled ? { trample: true } : {}) });
   };
 
   for (const attack of combat.attacks) {
@@ -173,13 +173,13 @@ export function dealCombatDamage(state: GameState, step: DamageStep): CombatResu
       continue;
     }
     if (blockers.length === 0 && !(stated && powerVaries)) {
-      if (trample) add(attacker, { playerId: attack.target }, power);
+      if (trample) add(attacker, { playerId: attack.target }, power, true);
       continue;
     }
     if (stated) {
       const total = Object.values(stated).reduce((n, x) => n + x, 0);
       if (total !== power && !powerVaries) warnings.push({ code: 'divisionMismatch', message: `The damage stated for ${attacker.card} adds up to ${total}, but its power is ${power}.`, objectIds: [attacker.id] });
-      for (const [to, amount] of Object.entries(stated)) add(attacker, draft.players[to] ? { playerId: to } : { permanentId: to }, amount);
+      for (const [to, amount] of Object.entries(stated)) add(attacker, draft.players[to] ? { playerId: to } : { permanentId: to }, amount, trample && !!draft.players[to]);
       continue;
     }
     let remaining = power;
@@ -191,7 +191,7 @@ export function dealCombatDamage(state: GameState, step: DamageStep): CombatResu
       add(attacker, { permanentId: b.id }, amount);
       remaining -= amount;
     });
-    if (trample && remaining > 0) add(attacker, { playerId: attack.target }, remaining);
+    if (trample && remaining > 0) add(attacker, { playerId: attack.target }, remaining, true);
   }
 
   for (const block of combat.blocks) {

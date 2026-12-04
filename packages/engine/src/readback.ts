@@ -11,7 +11,7 @@ import { looksBack, scanAlwaysOn } from './triggers.js';
 export type Named = { playerId: PlayerId } | { objectId: ObjectId; card?: CardName };
 
 export type NoteEffect =
-  | { type: 'damage'; source: Named; to: Named; amount: number; deathtouch?: boolean }
+  | { type: 'damage'; source: Named; to: Named; amount: number; deathtouch?: boolean; trample?: boolean }
   | { type: 'life'; playerId: PlayerId; delta: number; reason: 'damage' | 'gain' | 'loss' | 'payment'; lifelink?: boolean }
   | { type: 'moved'; card: CardName; ownerId: PlayerId; from: Zone | 'nowhere'; to: Zone | 'nowhere'; how?: ZoneMoveReason; isToken?: boolean }
   | { type: 'counters'; target: Named; kind: string; delta: number }
@@ -185,7 +185,7 @@ export function readbackNotes(turnStart: GameState, events: GameEvent[]): Readba
         return;
       }
       case 'DamageDealt':
-        for (const d of e.damage) add(owner, { type: 'damage', source: name(d.sourceId), to: named(d.recipient), amount: d.amount, ...(d.deathtouch ? { deathtouch: true } : {}) });
+        for (const d of e.damage) add(owner, { type: 'damage', source: name(d.sourceId), to: named(d.recipient), amount: d.amount, ...(d.deathtouch ? { deathtouch: true } : {}), ...(d.trample ? { trample: true } : {}) });
         return;
       case 'LifeChanged': {
         const parent = 'gameEvent' in e.causedBy ? byId.get(e.causedBy.gameEvent) : undefined;

@@ -52,7 +52,8 @@ export interface ZoneMove {
   after?: GameEventId;
 }
 
-export type DamageItem = { sourceId: ObjectId; recipient: Recipient; amount: number; combat: boolean; deathtouch?: boolean };
+/** `trample`: combat damage a blocked attacker assigned past its blockers to the player it attacked (ADR 0160). */
+export type DamageItem = { sourceId: ObjectId; recipient: Recipient; amount: number; combat: boolean; deathtouch?: boolean; trample?: boolean };
 
 export type GameEventBody =
   | { type: 'PhaseStarted'; step: Step; activePlayerId: PlayerId; turn: number }
