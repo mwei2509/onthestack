@@ -1,10 +1,12 @@
+import type { AbilityDefinition, TableView } from '@onthestack/engine';
 import { LlmRequestError, parseOutput, type LlmProvider } from '@onthestack/interpreter';
 import { env, runInDurableObject } from 'cloudflare:test';
 import { exports } from 'cloudflare:workers';
 import { refuseDump } from './index.js';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { fakeScryfall } from './cards/fake-scryfall.js';
 import { createCardStore } from './cards/store.js';
+import { putTranslation } from './cards/translations.js';
 import { createDeckStore } from './decks/store.js';
 import { Game } from './game.js';
 import type { DeviceMessage, ServerMessage } from './protocol.js';
@@ -1041,6 +1043,60 @@ describe('The Shared screen speaks for a seat (ADR 0107)', () => {
     expect(await game.devices[0]!.next()).toEqual({ type: 'error', message: 'A phone speaks only for its own seat' });
     screen.send({ type: 'statement', text: 'I lose 1', seatId: 'p9' });
     expect(await screen.next()).toEqual({ type: 'error', message: 'No such seat' });
+  });
+});
+
+describe('Translations in games (ADR 0148, 0153, 0154, 0161)', () => {
+  const SOL_RING = '6ad8011d-3471-4369-9d68-b264cc027487';
+  const castSolRing = { entries: [{ step: 'upkeep', player: 'p2', action: { type: 'cast', card: 'Sol Ring' }, from: ['s1'] }], questions: [] };
+  // Not Sol Ring's real text: an enters trigger the engine applies, so the test can see a Translation at work.
+  const gainOnEnter: AbilityDefinition[] = [
+    { id: 'sol-ring#1', kind: 'triggered', when: { event: 'ZoneChanged', to: 'battlefield', object: 'self' }, effect: [{ gameAction: 'life', who: 'you', amount: 1 }] },
+  ];
+  const translate = (abilities: AbilityDefinition[], status: 'drafted' | 'flagged' = 'drafted') =>
+    putTranslation(env.DB, { oracleId: SOL_RING, abilities, status, source: 'test' }, new Date());
+  const lifeOf = (view: TableView, seat: string) => view.players[seat]!.life;
+
+  afterEach(async () => {
+    await env.DB.prepare('DELETE FROM translations').run();
+  });
+
+  it("applies a card's Translation: its trigger fires on its own", async () => {
+    await translate(gainOnEnter);
+    const { devices, call, say } = await interpreting();
+    await say(1, 'I cast Sol Ring');
+    (await call(0)).answer(castSolRing);
+    expect(lifeOf(await everyone(devices), 'p2')).toBe(41);
+  });
+
+  it('ignores a flagged Translation: the card plays as one with none', async () => {
+    await translate(gainOnEnter, 'flagged');
+    const { devices, call, say } = await interpreting();
+    await say(1, 'I cast Sol Ring');
+    (await call(0)).answer(castSolRing);
+    expect(lifeOf(await everyone(devices), 'p2')).toBe(40);
+  });
+
+  it('picks up a Translation written mid-game at the next statement, replaying the turn with it', async () => {
+    const { devices, call, say } = await interpreting();
+    await say(1, 'I cast Sol Ring');
+    (await call(0)).answer(castSolRing);
+    expect(lifeOf(await everyone(devices), 'p2')).toBe(40);
+
+    await translate(gainOnEnter);
+    devices[1]!.send({ type: 'statement', text: 'Go on' });
+    expect(lifeOf(await everyone(devices), 'p2')).toBe(41);
+    (await call(1)).answer(castSolRing);
+    expect(lifeOf(await everyone(devices), 'p2')).toBe(41);
+  });
+
+  it("shows an unmodeled ability's Oracle sentence on the note of the card entering", async () => {
+    await translate([{ id: 'sol-ring#1', kind: 'unmodeled', text: 'Something the app can\'t place.' }]);
+    const { devices, call, say } = await interpreting();
+    await say(1, 'I cast Sol Ring');
+    (await call(0)).answer(castSolRing);
+    const updates = await Promise.all(devices.map((d) => d.update()));
+    expect(updates[0]!.log!.readbackNotes.flatMap((n) => n.reminders ?? [])).toEqual([{ card: 'Sol Ring', controllerId: 'p2', oracle: "Something the app can't place." }]);
   });
 });
 
