@@ -56,7 +56,8 @@ describe.skipIf(!existsSync(SAVED))('runWatch on a replayed game (pnpm fixtures)
     expect(lines[0]).toBe('queue unknown: live tips off until a queue is known');
     expect(lines).toContain('game started');
     expect(lines.some((l) => /^queue \S+: live tips on$/.test(l))).toBe(true);
-    expect(lines.some((l) => /^decision turn \d+: main_phase$/.test(l))).toBe(true);
+    const decision = lines.find((l) => /^decision turn \d+: main_phase\n/.test(l));
+    expect(decision).toContain('<current_state>\nSTATE game=');
     expect(lines.at(-1)).toBe('game over');
     expect(new Set(lines).size).toBe(lines.length);
   }, 60_000);
@@ -79,7 +80,7 @@ describe.skipIf(!existsSync(SAVED))('runWatch on a replayed game (pnpm fixtures)
       maxGames: 1,
     });
     expect(lines.filter((l) => l === 'game started' || l.startsWith('game in progress'))).toEqual(['game started']);
-    expect(lines.some((l) => /^decision turn \d+: main_phase$/.test(l))).toBe(true);
+    expect(lines.some((l) => /^decision turn \d+: main_phase\n/.test(l))).toBe(true);
     expect(lines.at(-1)).toBe('game over');
     expect(carddbLookups).toBe(1);
   }, 60_000);

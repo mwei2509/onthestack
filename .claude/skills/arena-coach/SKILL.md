@@ -23,14 +23,19 @@ She's not chasing rank; she wants to understand the game more deeply. Teach, don
 3. Act on each line it prints:
    - `queue <id>: live tips on|off`: say in a line whether tips are on. Off means a prize event (Arena Open, Arena Direct, a Qualifier or Championship): no tips and no help with the game in progress, even if she asks, only the review afterwards.
    - `game started` or `game in progress (turn N)`: run `coach deck` and keep the decklist in mind for the game. Don't comment on it unless she asks.
-   - `decision turn N: <kind>`: run `coach state`, then give a tip (below). `watch` never prints these in prize events.
+   - `decision turn N: <kind>`: the board and its cards' rules text come right under the line, so tip straight from them without running `coach state`. `watch` never prints these in prize events.
    - `game over`: write the review (below).
    - `error: ...` or the monitor exits: tell her, and start it again once if it looks transient.
-4. **A tip** answers the decision: `mulligan` (keep or mulligan, and why), `main_phase` (what to play, in what order, and whether to attack), `blocks` (how to block), `respond` (whether to respond to what's on the stack). At most 3 short plain sentences: the line you'd take and the one principle that makes it right. If the decision is close or routine, say so briefly instead of inventing advice. No headings, lists or Markdown. Write it in the chat, then speak it with `coach say "<the tip>"`. If the state has moved past the decision by the time you've read it, skip the tip.
+4. **A tip** is speed over depth: her turn timer is running, so decide quickly instead of weighing every line. Speak it first with `coach say "<the tip>"`, then put the same words in the chat. Nothing after it: no "I said that out loud", no "watching for the next decision".
+   - `mulligan`, `main_phase`, `blocks`: keep or mulligan; what to play, in what order, and whether to attack; how to block. At most 2 short plain sentences: the line you'd take and the one principle that makes it right. If the decision is routine, say so in a few words.
+   - `respond` (the opponent has something on the stack): only speak up if it's worth answering now, or if it's a permanent that should be a removal target. Then a few words naming it, like "Remove the Mako when you can." or "Erode the Elf in response." Otherwise say nothing at all, in the chat or aloud.
+   - No headings, lists or Markdown. If the board has moved past the decision by the time you've read it, skip the tip.
 5. **Her questions and challenges** ("shouldn't I wait for X?", "why not play Y first?"): run `coach state` if a game is on, answer in the same short spoken style, and `coach say` it. Weigh her alternative honestly against the state: if it's as good or better, say so and why; if it's worse, push back with the concrete cost (mana, tempo, cards or risk). Don't cave because she asked, and don't dig in because you suggested it first.
 6. Keep track of the tips you gave and the questions she asked this game; the review uses them.
 
 ## The review: after `game over`, or "review my last game"
+
+Live coaching needs speed and the review needs depth, so the review is written by a subagent on Opus while the live session can run on a faster model. Start it with the Agent tool, `model: "opus"`, and give it these steps (1 to 3) as its task, the `--game` number, and the tips you gave and questions she asked this game. Tell it to return the review and the saved path. Then post the review in the chat and do steps 4 and 5 yourself. If the session is already on Opus, do it all yourself.
 
 1. Run `coach transcript` (`--game 2` for the game before, and so on) and `coach practice`. Lines starting "My hand" or "I ..." are her; "Opponent" lines are the opponent.
 2. Write the review in Markdown, addressed to her as "you":

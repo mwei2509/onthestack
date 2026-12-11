@@ -2,10 +2,11 @@ import type { ChildProcess } from 'node:child_process';
 import { closeSync, existsSync, openSync, readFileSync, readSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { CardReference } from './cards.js';
 import { EXTRACTOR, ensureDataDir, liveStateFile } from './paths.js';
 import { latestDeck, latestEventId, readTail, tipsAllowed } from './policy.js';
 import { spawnPython } from './python.js';
-import { decisionKey, decisionPoint, parse, type Snapshot } from './state.js';
+import { cardNames, decisionKey, decisionPoint, parse, type Snapshot } from './state.js';
 
 const GAME_COMPLETE = 'MatchState_GameComplete';
 
@@ -76,7 +77,8 @@ export interface WatchOptions {
 
 /**
  * Follows Arena's log and prints one line per event the coach acts on: the queue, a game
- * starting, a decision point and a game ending. Decision points are never printed in prize
+ * starting, a decision point and a game ending. A decision point is followed by the board and
+ * its cards' rules text, so the coach can tip without asking for them. Decision points are never printed in prize
  * events (ADR 0164), so live tips stay out of them whatever the coach is told.
  */
 export async function runWatch(
@@ -119,6 +121,7 @@ export async function runWatch(
     return child;
   };
   let extractor = startExtractor(carddb);
+  let cards = await CardReference.load(carddb);
   let restarts = watcher.restarts;
 
   let lastMtime = 0;
@@ -145,7 +148,9 @@ export async function runWatch(
         // The parser only follows the file it opened, so start it again on the new log.
         restarts = watcher.restarts;
         extractor.kill();
-        carddb = findCarddb?.() ?? carddb;
+        const found = findCarddb?.() ?? carddb;
+        if (found !== carddb) cards = await CardReference.load(found);
+        carddb = found;
         extractor = startExtractor(carddb);
         lastMtime = 0;
         current = null;
@@ -200,7 +205,10 @@ export async function runWatch(
         const key = kind ? decisionKey(current, kind) : null;
         if (kind && key && !announced.has(key)) {
           announced.add(key);
-          emit(`decision turn ${current.turn}: ${kind}`);
+          const reference = cards.linesFor(cardNames(current.text));
+          const lines = [`decision turn ${current.turn}: ${kind}`, `<current_state>\n${current.text}\n</current_state>`];
+          if (reference) lines.push(`<card_reference>\n${reference}\n</card_reference>`);
+          emit(lines.join('\n'));
         }
       }
       await sleep(pollMs, undefined, { signal });

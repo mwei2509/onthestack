@@ -38,14 +38,20 @@ the voice and speed for `say`.
 ## Use
 
 Start Claude Code in the repo and say "coach me" (or `/arena-coach`) before you queue up,
-or "review my last game" afterwards.
+or "review my last game" afterwards. Live tips are fastest on Sonnet (`claude --model sonnet`,
+or `/model` in the session); reviews are always written by an Opus subagent.
+
+`coach say` uses `ARENA_COACH_VOICE` (any name from `say -v '?'`), or your Mac's system
+voice when it's unset. Better voices, Siri's included, are in **System Settings →
+Accessibility → Spoken Content → System voice → Manage Voices**; choose one there as the
+system voice and leave `ARENA_COACH_VOICE` unset.
 
 The skill drives these commands, which also work by hand (`stx coach <command>`, or
 `node packages/coach/dist/index.js <command>` before `stx` has it):
 
 | Command | What it prints |
 | --- | --- |
-| `watch` | One line per queue, game start, decision point (outside prize events) and game end |
+| `watch` | One line per queue, game start and game end, and per decision point (outside prize events) with the board and its cards' rules text |
 | `state` | The current game's state and its cards' rules text, while `watch` runs |
 | `deck` | The deck you last queued with, with rules text |
 | `transcript [--game n]` | A finished game turn by turn, with rules text |
@@ -73,8 +79,8 @@ that use them are skipped until you run `fixtures`.
 
 ## Known limits
 
-- A tip takes a few seconds: Claude reads the state, writes the tip, then speaks it. Arena's
-  turn timer is the real constraint.
+- A tip takes a few seconds: Claude reads the board, writes the tip, then speaks it. Most of
+  that is the model thinking, so the model choice matters more than anything in this package.
 - Questions go into Claude Code, so it needs focus while you dictate. A push-to-talk hotkey
   that works while Arena has focus is the obvious next step.
 - Coaching counts against your Claude plan's usage limits.
