@@ -8,11 +8,12 @@ The arena coach (ADR 0165) doesn't parse Arena's Player.log itself. It vendors `
 - **Reviews:** with `--nth-from-end`, it prints a finished game's turn-by-turn transcript.
 - **Card text:** a small script of the coach's own calls the parser's card-database loader and prints each Arena card's name, cost, power and toughness, and rules text as JSON, so the coach reads Arena's card database the same way the parser does.
 
-The parser is vendored with three changes, and `packages/coach/vendor/README.md` records the upstream commit and both:
+The parser is vendored with four changes, and `packages/coach/vendor/README.md` records the upstream commit and both:
 
 - a `from __future__ import annotations` line at the top, so it runs on the Python 3.9 that comes with macOS instead of needing 3.10 or newer;
 - it reads Arena's older log files (the dated `UTC_Log - …` copies and `Player-prev.log`) oldest-modified first, then `Player.log`. Upstream reads them in a fixed order that assumes the dated copies are oldest, but Arena's copy of the current session is newer than `Player-prev.log`, so "the latest game" and `--game N` picked games from an earlier session. Each file is one Arena session, so file order is play order; games aren't sorted by their own timestamps;
-- a card's own state from Arena replaces the zone the parser remembered from its last zone move. Upstream kept putting a dead or exiled card's old id back on the battlefield, so the board showed the card there and in the graveyard, and the coach gave advice for creatures that were gone.
+- a card's own state from Arena replaces the zone the parser remembered from its last zone move. Upstream kept putting a dead or exiled card's old id back on the battlefield, so the board showed the card there and in the graveyard, and the coach gave advice for creatures that were gone;
+- the live snapshot gets a `COMBAT` line naming each attacker's target and each blocker's attacker. Without it, a planeswalker under attack and a vigilant attacker were invisible in the snapshot, and live block advice was wrong.
 
 To update, copy a newer file over it, make these changes again unless upstream has fixed them, and run the tests.
 

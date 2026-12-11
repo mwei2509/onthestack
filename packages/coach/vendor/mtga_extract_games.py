@@ -6204,6 +6204,31 @@ def extract_game_plays(
             if resource_cards:
                 lines.append(f"{label} resources={{{'; '.join(resource_cards)}}}")
 
+        # arena-coach: who is attacking what, and who blocks whom. The board alone only
+        # shows tapped and untapped, so a vigilant attacker looks like it stayed home.
+        if current_turn_info.get("phase") == "Phase_Combat":
+            attacks = []
+            blocks = []
+            for iid, obj in sorted(objects.items()):
+                if not is_battlefield_zone(obj.get("zoneId")):
+                    continue
+                name = disambiguated_object_label(iid, objects, card_label)
+                if obj.get("attackState") == "AttackState_Attacking":
+                    target_id = (obj.get("attackInfo") or {}).get("targetId")
+                    if target_id in (1, 2):
+                        target = live_state_player_label(target_id)
+                    else:
+                        target = confident_combat_target_label(target_id) or "?"
+                    attacks.append(f"{live_state_player_label(obj.get('controllerSeatId'))}: {name} -> {target}")
+                if obj.get("blockState") == "BlockState_Blocking":
+                    for attacker_id in (obj.get("blockInfo") or {}).get("attackerIds") or []:
+                        attacker = disambiguated_object_label(attacker_id, objects, card_label)
+                        blocks.append(f"{live_state_player_label(obj.get('controllerSeatId'))}: {name} -> {attacker}")
+            if attacks or blocks:
+                lines.append(
+                    f"COMBAT attacks={{{'; '.join(attacks) or '-'}}} blocks={{{'; '.join(blocks) or '-'}}}"
+                )
+
         stack = zone_names("ZoneType_Stack")
         if stack:
             lines.append(f"STACK {{{live_state_names(stack)}}}")

@@ -9,7 +9,7 @@ It follows Arena's Player.log, rebuilds the game state, and writes text transcri
 compact `--live-state-file` snapshots. The coach runs it as a child process, and
 `../python/card_metadata.py` imports its card-database loader (ADR 0166).
 
-Three changes from upstream:
+Four changes from upstream:
 
 - The first line, `from __future__ import annotations`, so it runs on the Python 3.9 that
   ships with macOS.
@@ -21,8 +21,12 @@ Three changes from upstream:
   Upstream kept reapplying the zone from the card's last ZoneTransfer, so when a card died or
   was exiled, its old id (which Arena re-sends in Limbo) went back onto the battlefield and
   the board showed it there and in the graveyard. Marked with an `arena-coach:` comment.
+- `build_live_state_snapshot` adds a `COMBAT` line during combat: each attacker and its
+  target (a player or a planeswalker), and each blocker and what it blocks. The board only
+  shows tapped and untapped, so a vigilant attacker looked like it had stayed home. Marked
+  with an `arena-coach:` comment.
 
 To update, copy a newer `mtga_extract_games.py` over this one, make these changes again
 (unless upstream has fixed them), update the commit above, and run the tests with the
 fixtures downloaded (`pnpm --filter @onthestack/coach fixtures`). `src/log-order.test.ts`
-covers the second change and `src/zones.test.ts` the third.
+covers the second change and `src/board.test.ts` the third and fourth.
