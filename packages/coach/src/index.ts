@@ -1,11 +1,20 @@
 import { Command } from 'commander';
 import { checkCommand } from './commands/check.js';
+import { deckCommand, practiceCommand, stateCommand, transcriptCommand } from './commands/read.js';
+import { saveReviewCommand } from './commands/save-review.js';
+import { sayCommand } from './commands/say.js';
 
 const program = new Command()
   .name('arena-coach')
-  .description('Coaches your MTG Arena games from Arena\'s log (ADR 0164)')
+  .description("Arena's game state for the arena-coach skill: Claude Code coaches, these commands read the log (ADR 0165)")
   .version('0.1.0');
 
+program.addCommand(stateCommand);
+program.addCommand(deckCommand);
+program.addCommand(transcriptCommand);
+program.addCommand(practiceCommand);
+program.addCommand(saveReviewCommand);
+program.addCommand(sayCommand);
 program.addCommand(checkCommand);
 
 program.parseAsync(process.argv).catch((err: unknown) => {
