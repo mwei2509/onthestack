@@ -9,7 +9,7 @@ It follows Arena's Player.log, rebuilds the game state, and writes text transcri
 compact `--live-state-file` snapshots. The coach runs it as a child process, and
 `../python/card_metadata.py` imports its card-database loader (ADR 0166).
 
-Five changes from upstream:
+Seven changes from upstream:
 
 - The first line, `from __future__ import annotations`, so it runs on the Python 3.9 that
   ships with macOS.
@@ -28,8 +28,15 @@ Five changes from upstream:
 - The live snapshot's `STACK` line labels each entry with its controller and whether it's a
   spell or an ability (`STACK {OPP spell: …; ME ability: …}`), so the coach can follow what
   the opponent casts. Marked with an `arena-coach:` comment.
+- `update_state` trusts a zone's member list when a message includes one, moving any card the
+  list leaves out to the zone that lists it. Arena leaves large updates (a sweep, a big mill)
+  out of Player.log and writes `[Message summarized …]` instead, so those moves only show up
+  as cards missing from a later zone list. Marked with an `arena-coach:` comment.
+- The main loop notes each `[Message summarized …]` line, and the live snapshot gets a
+  `MISSED {…}` line for the rest of the game saying on which turns Arena left an update out.
+  Marked with an `arena-coach:` comment.
 
 To update, copy a newer `mtga_extract_games.py` over this one, make these changes again
 (unless upstream has fixed them), update the commit above, and run the tests with the
 fixtures downloaded (`pnpm --filter @onthestack/coach fixtures`). `src/log-order.test.ts`
-covers the second change and `src/board.test.ts` the third to fifth.
+covers the second change and `src/board.test.ts` the third to seventh.

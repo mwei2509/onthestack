@@ -60,6 +60,27 @@ describe('CardReference', () => {
     );
   });
 
+  it("reads a planeswalker's starting loyalty and each ability's loyalty cost", async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'coach-cards-'));
+    const db = join(dir, 'walker.mtga');
+    const script = [
+      'import sqlite3, sys',
+      'con = sqlite3.connect(sys.argv[1])',
+      'con.execute("CREATE TABLE Cards (GrpId INT, TitleId INT, Types TEXT, AbilityIds TEXT, OldSchoolManaText TEXT, Power TEXT, Toughness TEXT)")',
+      'con.execute("CREATE TABLE Abilities (Id INT, TextId INT, LoyaltyCost TEXT)")',
+      'con.execute("CREATE TABLE Localizations_enUS (LocId INT, Loc TEXT, Formatted INT)")',
+      'con.execute("INSERT INTO Cards VALUES (1, 10, \'8\', \'100:1,101:2,102:3\', \'o1oW\', \'\', \'2\')")',
+      'con.executemany("INSERT INTO Abilities VALUES (?,?,?)", [(100, 11, None), (101, 12, "0"), (102, 13, "-4")])',
+      'con.executemany("INSERT INTO Localizations_enUS VALUES (?,?,1)", [(10, "Ajani Resolute"), (11, "Whenever you gain life, put a loyalty counter on CARDNAME."), (12, "You gain 1 life."), (13, "Create a 2/2 Cat.")])',
+      'con.commit()',
+    ].join('\n');
+    execFileSync(pythonCommand(), ['-I', '-c', script, db]);
+    const loaded = await CardReference.load(db);
+    expect(loaded.linesFor(['Ajani Resolute'])).toBe(
+      '- Ajani Resolute: {1}{W} | Loyalty 2 | Whenever you gain life, put a loyalty counter on Ajani Resolute. 0: You gain 1 life. -4: Create a 2/2 Cat.',
+    );
+  });
+
   it("reads Arena's card database through the vendored parser", async () => {
     const dir = mkdtempSync(join(tmpdir(), 'coach-cards-'));
     const log = join(dir, 'Player.log');

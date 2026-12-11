@@ -135,6 +135,29 @@ describe("the parser's live board", () => {
     expect(line(text, 'ME board')).toContain(' creature[-] ');
   }, 20_000);
 
+  it("trusts Arena's battlefield list after an update Arena left out of its log", async () => {
+    // A sweep moves too many cards for Arena's log, so it writes a notice instead of the
+    // update. A later message lists the battlefield without the dead creature.
+    const text = await liveSnapshot(
+      log(
+        gameState(1, 'GameStateType_Full', {
+          gameInfo,
+          players,
+          turnInfo: mainPhase(11),
+          zones: zones([280, 281], [], []),
+          gameObjects: [card(280, SANCTIFIER, 28, 1), card(281, VONDAM, 28, 1), myHandCard],
+          annotations: [{ id: 1, affectorId: 280, affectedIds: [280], type: ['AnnotationType_ZoneTransfer'], details: [int('zone_src', 27), int('zone_dest', 28), str('category', 'Resolve')] }],
+        }),
+        '[Message summarized because one or more GameStateMessages exceeded the 50 GameObject or 50 Annotation limit.]',
+        gameState(3, 'GameStateType_Diff', { turnInfo: mainPhase(11), zones: [zone(28, 'ZoneType_Battlefield', undefined, [281]), zone(30, 'ZoneType_Limbo', undefined, [280])] }),
+      ),
+    );
+    expect(line(text, 'ME board')).toContain(`creature[u={Card ${VONDAM} (1/2)}]`);
+    expect(line(text, 'MISSED')).toBe(
+      "MISSED {Arena left a large update out of its log on turn 11, so some cards' moves (deaths, mills, exiles) may be missing: trust the zone counts, and ask her if the board looks wrong}",
+    );
+  }, 20_000);
+
   it('says which attacker is going at which target, so a vigilant attacker is not taken for a blocker', async () => {
     const text = await liveSnapshot(
       log(

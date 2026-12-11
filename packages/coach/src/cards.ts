@@ -7,6 +7,7 @@ export interface ArenaCard {
   manaCost: string;
   power: string | null;
   toughness: string | null;
+  loyalty?: string | null;
   abilityTexts: string[];
 }
 
@@ -32,6 +33,7 @@ function describe(card: ArenaCard): string {
   const bits: string[] = [];
   if (card.manaCost) bits.push(manaSymbols(card.manaCost));
   if (card.power && card.toughness) bits.push(`${card.power}/${card.toughness}`);
+  if (card.loyalty) bits.push(`Loyalty ${card.loyalty}`);
   const text = card.abilityTexts.map((t) => rulesText(t, card.name)).join(' ');
   if (text) bits.push(text);
   return bits.join(' | ');

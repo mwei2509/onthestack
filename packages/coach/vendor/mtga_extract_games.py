@@ -4164,6 +4164,7 @@ def extract_game_plays(
     last_game_state_id = None
     current_game_has_commanders = False
     known_local_seat = None
+    missed_update_turns = []
     current_match_number = 0
     current_turn_info = {}
     current_actions = []
@@ -4574,6 +4575,7 @@ def extract_game_plays(
 
         finalize_current_match()
         current_match = match_id
+        missed_update_turns.clear()
         skipping_duplicate_match = False
         seen_match_ids.add(match_id)
         current_match_number += 1
@@ -6231,6 +6233,13 @@ def extract_game_plays(
 
         # arena-coach: label each stack entry with its controller and whether it is a spell
         # or an ability, so the coach can follow what the opponent casts.
+        if missed_update_turns:
+            turns = ", ".join(str(turn) for turn in sorted(set(missed_update_turns)))
+            lines.append(
+                f"MISSED {{Arena left a large update out of its log on turn {turns}, so some cards' moves "
+                "(deaths, mills, exiles) may be missing: trust the zone counts, and ask her if the board looks wrong}"
+            )
+
         stack = []
         for zone in zones.values():
             if zone.get("type") != "ZoneType_Stack":
@@ -7514,6 +7523,24 @@ def extract_game_plays(
                 if label:
                     remembered_object_labels[obj["instanceId"]] = label
 
+        # arena-coach: a zone sent with its member list is authoritative. Arena leaves
+        # large updates (a sweep, a big mill) out of Player.log, so the moves in them are
+        # only visible as cards missing from a later zone list.
+        for zone in gsm.get("zones", []):
+            zone_id = zone.get("zoneId")
+            if zone_id is None or "objectInstanceIds" not in zone:
+                continue
+            members = set(zone.get("objectInstanceIds") or [])
+            for instance_id, obj in objects.items():
+                if obj.get("zoneId") != zone_id or instance_id in members:
+                    continue
+                elsewhere = next(
+                    (zid for zid, z in zones.items() if instance_id in (z.get("objectInstanceIds") or [])),
+                    None,
+                )
+                obj["zoneId"] = elsewhere
+                annotation_object_zones.pop(instance_id, None)
+
         # Diff messages can report a move only as a ZoneTransfer annotation.
         # Reconcile it before emitting a turn snapshot so departed permanents
         # do not linger and newly resolved permanents appear immediately.
@@ -7917,6 +7944,9 @@ def extract_game_plays(
 
                     line = raw_line.decode("utf-8", errors="ignore")
                     line = line.strip()
+                    if line.startswith("[Message summarized") and current_match is not None:
+                        # arena-coach: Arena left a large update out of the log.
+                        missed_update_turns.append(current_turn if current_turn is not None else 0)
                     if not line.startswith("{"):
                         continue
 
