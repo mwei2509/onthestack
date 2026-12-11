@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -59,5 +59,28 @@ describe.skipIf(!existsSync(SAVED))('runWatch on a replayed game (pnpm fixtures)
     expect(lines.some((l) => /^decision turn \d+: main_phase$/.test(l))).toBe(true);
     expect(lines.at(-1)).toBe('game over');
     expect(new Set(lines).size).toBe(lines.length);
+  }, 60_000);
+
+  it("doesn't announce the last session's finished game, and follows Arena when it restarts the log", async () => {
+    const log = join(home, 'Player.log');
+    copyFileSync(join(FIXTURES, 'multigame.log'), log);
+    const lines: string[] = [];
+    let carddbLookups = 0;
+    // Arena truncates Player.log when it relaunches, and an update can replace the card database.
+    setTimeout(() => void replay(SAVED, log, { secondsPerEvent: 0.05, pauseAfterGame: 4 }), 3000);
+    await runWatch(log, CARDDB, {
+      emit: (line) => lines.push(line),
+      findCarddb: () => {
+        carddbLookups += 1;
+        return CARDDB;
+      },
+      debounceMs: 150,
+      gameOverDelayMs: 500,
+      maxGames: 1,
+    });
+    expect(lines.filter((l) => l === 'game started' || l.startsWith('game in progress'))).toEqual(['game started']);
+    expect(lines.some((l) => /^decision turn \d+: main_phase$/.test(l))).toBe(true);
+    expect(lines.at(-1)).toBe('game over');
+    expect(carddbLookups).toBe(1);
   }, 60_000);
 });

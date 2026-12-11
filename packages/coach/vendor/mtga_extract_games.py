@@ -1000,6 +1000,9 @@ def player_log_paths_for_reading(player_log: Path, live: bool = False) -> list[P
         paths.extend(arena_archive_log_paths(player_log))
         if previous_log.exists():
             paths.append(previous_log)
+        # arena-coach: read older sessions first. Arena's dated copy of the current session
+        # can be newer than Player-prev.log, so a fixed order put old games last.
+        paths.sort(key=lambda path: path.stat().st_mtime)
     paths.append(player_log)
 
     unique_paths = []

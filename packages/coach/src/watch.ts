@@ -16,6 +16,10 @@ export class LogWatcher {
   gamesCompleted = 0;
   /** A game was under way in the log when watching started. */
   readonly inGameAtStart: boolean = false;
+  /** Times Arena truncated the log, which it does when it relaunches. */
+  restarts = 0;
+  /** The log has grown since watching started. */
+  grown = false;
   private offset = 0;
   private carry = '';
 
@@ -36,8 +40,10 @@ export class LogWatcher {
       // Arena truncates the log when it restarts.
       this.offset = 0;
       this.carry = '';
+      this.restarts += 1;
     }
     if (size === this.offset) return;
+    this.grown = true;
     const buffer = Buffer.alloc(size - this.offset);
     const fd = openSync(this.path, 'r');
     try {
@@ -61,6 +67,9 @@ export interface WatchOptions {
   debounceMs?: number;
   pollMs?: number;
   gameOverDelayMs?: number;
+  /** Finds the card database again when Arena relaunches, since an update replaces it. */
+  findCarddb?: () => string | null;
+  /** Stop after this many games end. */
   maxGames?: number;
   signal?: AbortSignal;
 }
@@ -78,6 +87,7 @@ export async function runWatch(
     debounceMs = 1000,
     pollMs = 250,
     gameOverDelayMs = 3000,
+    findCarddb,
     maxGames,
     signal,
   }: WatchOptions = {},
@@ -89,28 +99,39 @@ export async function runWatch(
   while (!existsSync(playerLog)) await sleep(2000, undefined, { signal });
 
   const watcher = new LogWatcher(playerLog);
-  const extractor: ChildProcess = spawnPython([
-    EXTRACTOR,
-    '--no-progress',
-    '--live-state-file',
-    stateFile,
-    '--archive-db',
-    join(dataDir, 'games.sqlite3'),
-    playerLog,
-    carddb,
-  ]);
   let extractorErr = '';
-  extractor.stderr?.on('data', (chunk: Buffer) => {
-    extractorErr = (extractorErr + chunk.toString('utf8')).slice(-4000);
-  });
+  const startExtractor = (cards: string): ChildProcess => {
+    rmSync(stateFile, { force: true });
+    extractorErr = '';
+    const child = spawnPython([
+      EXTRACTOR,
+      '--no-progress',
+      '--live-state-file',
+      stateFile,
+      '--archive-db',
+      join(dataDir, 'games.sqlite3'),
+      playerLog,
+      cards,
+    ]);
+    child.stderr?.on('data', (chunk: Buffer) => {
+      extractorErr = (extractorErr + chunk.toString('utf8')).slice(-4000);
+    });
+    return child;
+  };
+  let extractor = startExtractor(carddb);
+  let restarts = watcher.restarts;
 
   let lastMtime = 0;
   let current: Snapshot | null = null;
+  // The parser also writes a snapshot of the log's last game when that game finished in an
+  // earlier session. Such a snapshot is noted but not announced, and gets no decisions.
+  let currentIsStale = false;
   let changedAt = 0;
   // A game already under way gets no catch-up decision for the moment watching started.
   let resuming = watcher.inGameAtStart;
   const announced = new Set<string>();
   let ended = watcher.gamesCompleted;
+  let gamesOver = 0;
   let announcedEvent: string | null | undefined;
 
   try {
@@ -120,6 +141,18 @@ export async function runWatch(
         throw new Error(`The log reader stopped:\n${extractorErr.slice(-2000)}`);
       }
       watcher.poll();
+      if (watcher.restarts > restarts) {
+        // The parser only follows the file it opened, so start it again on the new log.
+        restarts = watcher.restarts;
+        extractor.kill();
+        carddb = findCarddb?.() ?? carddb;
+        extractor = startExtractor(carddb);
+        lastMtime = 0;
+        current = null;
+        currentIsStale = false;
+        resuming = false;
+        announced.clear();
+      }
 
       const eventId = watcher.eventId;
       const tips = tipsAllowed(eventId);
@@ -136,17 +169,22 @@ export async function runWatch(
         emit('game over');
         announced.clear();
         current = null;
-        if (maxGames && ended >= maxGames) return;
+        gamesOver += 1;
+        if (maxGames && gamesOver >= maxGames) return;
       }
 
       const mtime = existsSync(stateFile) ? statSync(stateFile).mtimeMs : 0;
       if (mtime && mtime !== lastMtime) {
         lastMtime = mtime;
         const snap = parse(readFileSync(stateFile, 'utf8'));
-        if (snap && snap.text !== current?.text) {
+        if (snap && !resuming && !watcher.grown) {
+          current = snap;
+          currentIsStale = true;
+        } else if (snap && snap.text !== current?.text) {
           if (!current || snap.game !== current.game) {
             emit(resuming ? `game in progress (turn ${snap.turn})` : 'game started');
           }
+          currentIsStale = false;
           if (resuming) {
             const kind = decisionPoint(snap);
             if (kind) announced.add(decisionKey(snap, kind));
@@ -157,7 +195,7 @@ export async function runWatch(
         }
       }
 
-      if (tips && current && Date.now() - changedAt >= debounceMs) {
+      if (tips && current && !currentIsStale && Date.now() - changedAt >= debounceMs) {
         const kind = decisionPoint(current);
         const key = kind ? decisionKey(current, kind) : null;
         if (kind && key && !announced.has(key)) {

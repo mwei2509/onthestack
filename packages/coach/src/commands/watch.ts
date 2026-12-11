@@ -1,4 +1,5 @@
 import { Command } from 'commander';
+import { defaultCarddb } from '../paths.js';
 import { runWatch } from '../watch.js';
 import { resolvePaths, withPathOptions, type PathOptions } from './options.js';
 
@@ -9,5 +10,8 @@ export const watchCommand = withPathOptions(new Command('watch'))
     const controller = new AbortController();
     process.once('SIGINT', () => controller.abort());
     process.once('SIGTERM', () => controller.abort());
-    await runWatch(log, carddb, { signal: controller.signal });
+    await runWatch(log, carddb, {
+      findCarddb: options.carddb ? undefined : defaultCarddb,
+      signal: controller.signal,
+    });
   });
