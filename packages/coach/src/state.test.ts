@@ -61,6 +61,14 @@ describe('decisionPoint', () => {
     expect(decisionPoint(snapshot(respond))).toBe('respond');
   });
 
+  it('asks for a pick between cards, even mid-way through the opponent spell', () => {
+    const choice = base.replace('END_STATE', 'STACK {OPP spell: Card 1}\nCHOICE source={Card 1} choose=1 options={Card 2; Card 3}\nEND_STATE');
+    const snap = snapshot(choice);
+    expect(snap.choice).toBe('source={Card 1} choose=1 options={Card 2; Card 3}');
+    expect(decisionPoint(snap)).toBe('choice');
+    expect(cardNames(choice)).toEqual(expect.arrayContaining(['Card 1', 'Card 2', 'Card 3']));
+  });
+
   it("stays quiet when it's not my priority", () => {
     expect(decisionPoint(snapshot(base))).toBeNull();
   });

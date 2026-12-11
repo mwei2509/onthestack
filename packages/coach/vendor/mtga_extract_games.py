@@ -4165,6 +4165,8 @@ def extract_game_plays(
     current_game_has_commanders = False
     known_local_seat = None
     missed_update_turns = []
+    # arena-coach: a choice between cards Arena is waiting for the local player to make.
+    pending_card_choice = {}
     current_match_number = 0
     current_turn_info = {}
     current_actions = []
@@ -4576,6 +4578,7 @@ def extract_game_plays(
         finalize_current_match()
         current_match = match_id
         missed_update_turns.clear()
+        pending_card_choice.clear()
         skipping_duplicate_match = False
         seen_match_ids.add(match_id)
         current_match_number += 1
@@ -6240,6 +6243,30 @@ def extract_game_plays(
                 "(deaths, mills, exiles) may be missing: trust the zone counts, and ask her if the board looks wrong}"
             )
 
+        # arena-coach: the opponent's cards the local player has seen that are still hidden
+        # (a tutored or revealed card in their hand), and a choice between cards waiting on
+        # the local player, so the coach can read both cards' text.
+        for seat in turn_state_seat_order():
+            if seat == known_local_seat:
+                continue
+            seen = [
+                card_label_for_snapshot(instance_id)
+                for zone in zones.values()
+                if zone.get("type") == "ZoneType_Revealed" and zone.get("ownerSeatId") == seat
+                for instance_id in zone.get("objectInstanceIds") or []
+            ]
+            seen = [name for name in seen if name not in {"unknown card", "a face-down card"}]
+            if seen:
+                lines.append(f"{live_state_player_label(seat)} revealed={{{live_state_names(seen)}}}")
+        if pending_card_choice:
+            options = [card_label_for_snapshot(i) for i in pending_card_choice["ids"]]
+            low, high = pending_card_choice["min"], pending_card_choice["max"]
+            count = str(high) if low == high else f"{low}-{high}"
+            lines.append(
+                f"CHOICE source={{{pending_card_choice['source']}}} choose={count} "
+                f"options={{{'; '.join(options)}}}"
+            )
+
         stack = []
         for zone in zones.values():
             if zone.get("type") != "ZoneType_Stack":
@@ -6944,6 +6971,29 @@ def extract_game_plays(
                 f"{value_text} for {source} ({domain_text})",
                 third_person="chooses",
             )
+        )
+
+    def note_card_choice_request(msg):
+        """arena-coach: remember a choice between cards that waits on the local player."""
+        if not msg.get("type", "").endswith("Req"):
+            return
+        if known_local_seat not in (msg.get("systemSeatIds") or []):
+            return
+        pending_card_choice.clear()
+        if msg.get("type") != "GREMessageType_SelectNReq":
+            return
+        select_req = msg.get("selectNReq") or {}
+        ids = [value for value in select_req.get("ids") or [] if isinstance(value, int)]
+        if select_req.get("idType") != "IdType_InstanceId" or len(ids) < 2:
+            return
+        if any(objects.get(i, {}).get("type") != "GameObjectType_Card" for i in ids):
+            return
+        source_id = select_req.get("sourceId")
+        pending_card_choice.update(
+            ids=ids,
+            min=select_req.get("minSel", 1),
+            max=select_req.get("maxSel", 1),
+            source=card_label_for_snapshot(source_id) if source_id else "unknown card",
         )
 
     def note_keyword_select_request(msg):
@@ -7971,6 +8021,7 @@ def extract_game_plays(
                                 remember_cast_mana_actions()
                             if not skipping_duplicate_match:
                                 note_keyword_select_request(msg)
+                                note_card_choice_request(msg)
                             continue
 
                         match_id = gsm.get("gameInfo", {}).get("matchID")
@@ -8056,6 +8107,9 @@ def extract_game_plays(
                         emit_match_results(gsm)
 
                     if not root.get("greToClientEvent"):
+                        if str((root.get("payload") or {}).get("type", "")).endswith("Resp"):
+                            # arena-coach: the local player answered, so no choice is waiting.
+                            pending_card_choice.clear()
                         emit_keyword_select_response(root)
                         mark_postgame_payload(root)
                     print_live_state_snapshot()

@@ -2,6 +2,8 @@
 
 Status: Accepted (decided with Melissa, 2026-12-10, in the session porting arena-coach to TypeScript)
 
+Amended by ADR 0167, which adds an eighth change: the live snapshot's `CHOICE` and `OPP revealed` lines.
+
 The arena coach (ADR 0165) doesn't parse Arena's Player.log itself. It vendors `mtga_extract_games.py` from [MTGArena Game Extractor](https://github.com/gmfricke/MTGArena_Game_Extractor) (MIT) into `packages/coach/vendor/` and runs it as a child process with `python3`:
 
 - **Live:** `--live-state-file` keeps a compact text snapshot of the current game up to date. The coach parses that snapshot in TypeScript to decide when a tip is due.

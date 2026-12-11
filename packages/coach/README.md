@@ -9,6 +9,9 @@ review after every game.
 - **A coach over your shoulder, read aloud:** what each card the opponent plays is for, a
   block call when they attack, your main phase with what to hold up for their turn, and an
   instant-speed play on their end step when there is one.
+- **Every card revealed to you, read:** when you pick between cards (the two an opponent's
+  Extrapolate the Impossible reveals), the coach reads both and calls it, and the opponent's
+  cards you've seen stay known while they're in their hand.
 - **Talk back** in the chat ("shouldn't I wait for offspring?"). It's one conversation, so
   the coach remembers what it told you, and after a game you can talk the review over.
 - **Card text from Arena's own card database** for your deck and every card in play, so the

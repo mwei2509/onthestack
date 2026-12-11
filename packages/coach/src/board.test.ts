@@ -198,4 +198,39 @@ describe("the parser's live board", () => {
     );
     expect(line(text, 'STACK')).toBe(`STACK {OPP spell: Card ${BOLT}; ME ability: Card ${SANCTIFIER}}`);
   }, 20_000);
+
+  it("names the cards she is asked to pick between, and the opponent's cards she has seen", async () => {
+    // Extrapolate the Impossible reveals two cards from outside the game and she picks the one
+    // they get. Arena keeps a revealed copy of the picked card while it sits in their hand.
+    const revealedZone = zone(40, 'ZoneType_Revealed', 2, [680]);
+    const limbo = zone(30, 'ZoneType_Limbo', undefined, [670, 671]);
+    const select = {
+      type: 'GREMessageType_SelectNReq',
+      systemSeatIds: [1],
+      msgId: 3,
+      gameStateId: 2,
+      selectNReq: { minSel: 1, maxSel: 1, context: 'SelectionContext_Resolution', ids: [670, 671], idType: 'IdType_InstanceId', sourceId: 672 },
+    };
+    const text = await liveSnapshot(
+      log(
+        gameState(1, 'GameStateType_Full', {
+          gameInfo,
+          players,
+          turnInfo: { turnNumber: 9, phase: 'Phase_Main1', step: 'Step_Unknown', activePlayer: 2, priorityPlayer: 1, decisionPlayer: 1 },
+          zones: [...zones([280], [], []).filter((z) => z.zoneId !== 30), limbo, revealedZone, zone(27, 'ZoneType_Stack', undefined, [672])],
+          gameObjects: [
+            card(280, SANCTIFIER, 28, 1),
+            card(670, VONDAM, 30, 2),
+            card(671, BOLT, 30, 2),
+            card(672, AJANI, 27, 2, { cardTypes: ['CardType_Sorcery'], power: undefined, toughness: undefined }),
+            card(680, BOLT, 40, 2, { cardTypes: ['CardType_Instant'], power: undefined, toughness: undefined }),
+            myHandCard,
+          ],
+        }),
+        JSON.stringify({ transactionId: 't3', timestamp: '1796969721003', greToClientEvent: { greToClientMessages: [select] } }),
+      ),
+    );
+    expect(line(text, 'CHOICE')).toBe(`CHOICE source={Card ${AJANI}} choose=1 options={Card ${VONDAM}; Card ${BOLT}}`);
+    expect(line(text, 'OPP revealed')).toBe(`OPP revealed={Card ${BOLT}}`);
+  }, 20_000);
 });
