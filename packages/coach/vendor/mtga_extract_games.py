@@ -6229,9 +6229,22 @@ def extract_game_plays(
                     f"COMBAT attacks={{{'; '.join(attacks) or '-'}}} blocks={{{'; '.join(blocks) or '-'}}}"
                 )
 
-        stack = zone_names("ZoneType_Stack")
+        # arena-coach: label each stack entry with its controller and whether it is a spell
+        # or an ability, so the coach can follow what the opponent casts.
+        stack = []
+        for zone in zones.values():
+            if zone.get("type") != "ZoneType_Stack":
+                continue
+            for instance_id in zone.get("objectInstanceIds") or []:
+                obj = objects.get(instance_id, {})
+                is_ability = obj.get("type") == "GameObjectType_Ability"
+                name = card_label_for_snapshot(instance_id)
+                if is_ability:
+                    name = name.removesuffix(" ability")
+                who = live_state_player_label(obj.get("controllerSeatId")) if obj.get("controllerSeatId") else "?"
+                stack.append(f"{who} {'ability' if is_ability else 'spell'}: {name}")
         if stack:
-            lines.append(f"STACK {{{live_state_names(stack)}}}")
+            lines.append(f"STACK {{{'; '.join(stack)}}}")
         if active_effects:
             effects = sorted(effect["text"] for effect in active_effects.values())
             lines.append(f"EFFECTS {{{'; '.join(effects)}}}")

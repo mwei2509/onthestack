@@ -12,6 +12,7 @@ const SANCTIFIER = 93636;
 const PLAINS = 70001;
 const AJANI = 70002;
 const VONDAM = 70003;
+const BOLT = 70004;
 const MATCH = 'aaaaaaaa-0000-0000-0000-000000000000';
 
 const int = (key: string, value: number) => ({ key, type: 'KeyValuePairValueType_int32', valueInt32: [value] });
@@ -152,5 +153,26 @@ describe("the parser's live board", () => {
       ),
     );
     expect(line(text, 'COMBAT')).toBe(`COMBAT attacks={OPP: Card ${VONDAM} -> Card ${AJANI}} blocks={-}`);
+  }, 20_000);
+
+  it("says whose spell or ability each stack entry is", async () => {
+    const stackZone = zone(27, 'ZoneType_Stack', undefined, [670, 671]);
+    const text = await liveSnapshot(
+      log(
+        gameState(1, 'GameStateType_Full', {
+          gameInfo,
+          players,
+          turnInfo: { turnNumber: 4, phase: 'Phase_Main1', step: 'Step_Unknown', activePlayer: 2, priorityPlayer: 1, decisionPlayer: 1 },
+          zones: [...zones([280], [], []), stackZone],
+          gameObjects: [
+            card(280, SANCTIFIER, 28, 1),
+            card(670, BOLT, 27, 2, { cardTypes: ['CardType_Instant'], power: undefined, toughness: undefined }),
+            { instanceId: 671, grpId: 1001, type: 'GameObjectType_Ability', zoneId: 27, visibility: 'Visibility_Public', ownerSeatId: 1, controllerSeatId: 1, objectSourceGrpId: SANCTIFIER, parentId: 280 },
+            myHandCard,
+          ],
+        }),
+      ),
+    );
+    expect(line(text, 'STACK')).toBe(`STACK {OPP spell: Card ${BOLT}; ME ability: Card ${SANCTIFIER}}`);
   }, 20_000);
 });

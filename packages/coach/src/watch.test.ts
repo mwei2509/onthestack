@@ -58,6 +58,10 @@ describe.skipIf(!existsSync(SAVED))('runWatch on a replayed game (pnpm fixtures)
     expect(lines.some((l) => /^queue \S+: live tips on$/.test(l))).toBe(true);
     const decision = lines.find((l) => /^decision turn \d+: main_phase\n/.test(l));
     expect(decision).toContain('<current_state>\nSTATE game=');
+    const played = lines.filter((l) => l.startsWith('opponent played turn '));
+    expect(played.length).toBeGreaterThan(0);
+    expect(played[0]).toMatch(/^opponent played turn \d+: Card \d+.*\n<current_state>/);
+    expect(lines.some((l) => /^decision turn \d+: respond/.test(l))).toBe(false);
     expect(lines.at(-1)).toBe('game over');
     expect(new Set(lines).size).toBe(lines.length);
   }, 60_000);
@@ -84,4 +88,15 @@ describe.skipIf(!existsSync(SAVED))('runWatch on a replayed game (pnpm fixtures)
     expect(lines.at(-1)).toBe('game over');
     expect(carddbLookups).toBe(1);
   }, 60_000);
+
+  it('reports each game of a best-of-three once, and not the finished game again', async () => {
+    const log = join(home, 'Player.log');
+    writeFileSync(log, '');
+    const lines: string[] = [];
+    setTimeout(() => void replay(join(FIXTURES, 'multigame.log'), log, { secondsPerEvent: 0.01, pauseAfterGame: 3 }), 500);
+    await runWatch(log, CARDDB, { emit: (line) => lines.push(line.split('\n')[0] ?? ''), debounceMs: 100, gameOverDelayMs: 500, maxGames: 2 });
+    expect(lines.filter((l) => l === 'game started' || l === 'game over')).toEqual(['game started', 'game over', 'game started', 'game over']);
+    const second = lines.slice(lines.indexOf('game over') + 1);
+    expect(second.slice(0, second.indexOf('game started')).some((l) => l.startsWith('decision') || l.startsWith('opponent'))).toBe(false);
+  }, 120_000);
 });

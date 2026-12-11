@@ -6,8 +6,9 @@ conversation on your Claude plan, through the `arena-coach` skill
 hands Claude what it needs. Live tips in every queue except prize events, and a
 review after every game.
 
-- **Live tips, read aloud** at your mulligan, the start of your main phase, when you're
-  choosing blocks, and when the opponent puts something on the stack you could answer.
+- **A coach over your shoulder, read aloud:** what each card the opponent plays is for, a
+  block call when they attack, your main phase with what to hold up for their turn, and an
+  instant-speed play on their end step when there is one.
 - **Talk back** in the chat ("shouldn't I wait for offspring?"). It's one conversation, so
   the coach remembers what it told you, and after a game you can talk the review over.
 - **Card text from Arena's own card database** for your deck and every card in play, so the
@@ -51,7 +52,7 @@ The skill drives these commands, which also work by hand (`stx coach <command>`,
 
 | Command | What it prints |
 | --- | --- |
-| `watch` | One line per queue, game start and game end, and per decision point (outside prize events) with the board and its cards' rules text |
+| `watch` | One line per queue, game start and game end; outside prize events, also per decision point, card the opponent plays and opponent's end step, each with the board and its cards' rules text |
 | `state` | The current game's state and its cards' rules text, while `watch` runs |
 | `deck` | The deck you last queued with, with rules text |
 | `transcript [--game n]` | A finished game turn by turn, with rules text |

@@ -9,7 +9,7 @@ It follows Arena's Player.log, rebuilds the game state, and writes text transcri
 compact `--live-state-file` snapshots. The coach runs it as a child process, and
 `../python/card_metadata.py` imports its card-database loader (ADR 0166).
 
-Four changes from upstream:
+Five changes from upstream:
 
 - The first line, `from __future__ import annotations`, so it runs on the Python 3.9 that
   ships with macOS.
@@ -25,8 +25,11 @@ Four changes from upstream:
   target (a player or a planeswalker), and each blocker and what it blocks. The board only
   shows tapped and untapped, so a vigilant attacker looked like it had stayed home. Marked
   with an `arena-coach:` comment.
+- The live snapshot's `STACK` line labels each entry with its controller and whether it's a
+  spell or an ability (`STACK {OPP spell: …; ME ability: …}`), so the coach can follow what
+  the opponent casts. Marked with an `arena-coach:` comment.
 
 To update, copy a newer `mtga_extract_games.py` over this one, make these changes again
 (unless upstream has fixed them), update the commit above, and run the tests with the
 fixtures downloaded (`pnpm --filter @onthestack/coach fixtures`). `src/log-order.test.ts`
-covers the second change and `src/board.test.ts` the third and fourth.
+covers the second change and `src/board.test.ts` the third to fifth.

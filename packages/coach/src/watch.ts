@@ -3,6 +3,7 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, rmSync, statSy
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { CardReference } from './cards.js';
+import { OpponentTracker } from './opponent.js';
 import { EXTRACTOR, ensureDataDir, liveStateFile } from './paths.js';
 import { latestDeck, latestEventId, readTail, tipsAllowed } from './policy.js';
 import { spawnPython } from './python.js';
@@ -77,8 +78,9 @@ export interface WatchOptions {
 
 /**
  * Follows Arena's log and prints one line per event the coach acts on: the queue, a game
- * starting, a decision point and a game ending. A decision point is followed by the board and
- * its cards' rules text, so the coach can tip without asking for them. Decision points are never printed in prize
+ * starting, a decision point, a card the opponent played, the opponent's end step and a game
+ * ending. All but the queue and game lines are followed by the board and its cards' rules
+ * text, so the coach can speak without asking for them. Decision points are never printed in prize
  * events (ADR 0164), so live tips stay out of them whatever the coach is told.
  */
 export async function runWatch(
@@ -129,13 +131,26 @@ export async function runWatch(
   // The parser also writes a snapshot of the log's last game when that game finished in an
   // earlier session. Such a snapshot is noted but not announced, and gets no decisions.
   let currentIsStale = false;
+  // The parser rewrites the snapshot of a game after it ends; that isn't a new game. The
+  // snapshot's game number counts matches, so the next game of a best-of-three shares it and
+  // is told apart by its turn count starting again.
+  let finished: { game: string; turn: number } | null = null;
   let changedAt = 0;
   // A game already under way gets no catch-up decision for the moment watching started.
   let resuming = watcher.inGameAtStart;
+  let playing = watcher.inGameAtStart;
   const announced = new Set<string>();
   let ended = watcher.gamesCompleted;
   let gamesOver = 0;
   let announcedEvent: string | null | undefined;
+  const opponent = new OpponentTracker();
+  const endSteps = new Set<string>();
+  const withBoard = (headline: string, snap: Snapshot) => {
+    const reference = cards.linesFor(cardNames(snap.text));
+    const lines = [headline, `<current_state>\n${snap.text}\n</current_state>`];
+    if (reference) lines.push(`<card_reference>\n${reference}\n</card_reference>`);
+    return lines.join('\n');
+  };
 
   try {
     while (!signal?.aborted) {
@@ -156,7 +171,9 @@ export async function runWatch(
         current = null;
         currentIsStale = false;
         resuming = false;
+        playing = false;
         announced.clear();
+        opponent.reset();
       }
 
       const eventId = watcher.eventId;
@@ -167,12 +184,18 @@ export async function runWatch(
         emit(`queue ${eventId ?? 'unknown'}: live tips ${tips ? 'on' : off}`);
       }
 
+      // Arena can log a game's end more than once (best-of-three logs do), so a game is only
+      // over once per game that was under way.
+      if (watcher.gamesCompleted > ended && !playing) ended = watcher.gamesCompleted;
       if (watcher.gamesCompleted > ended) {
         ended = watcher.gamesCompleted;
+        playing = false;
         // Arena keeps writing the game's last messages for a moment after it ends.
         await sleep(gameOverDelayMs, undefined, { signal });
         emit('game over');
         announced.clear();
+        opponent.reset();
+        if (current) finished = { game: current.game, turn: current.turn };
         current = null;
         gamesOver += 1;
         if (maxGames && gamesOver >= maxGames) return;
@@ -182,12 +205,25 @@ export async function runWatch(
       if (mtime && mtime !== lastMtime) {
         lastMtime = mtime;
         const snap = parse(readFileSync(stateFile, 'utf8'));
-        if (snap && !resuming && !watcher.grown) {
+        const afterTheEnd = finished !== null && snap?.game === finished.game && snap.turn >= finished.turn;
+        if (snap && ((!resuming && !watcher.grown) || afterTheEnd)) {
           current = snap;
           currentIsStale = true;
         } else if (snap && snap.text !== current?.text) {
-          if (!current || snap.game !== current.game) {
+          if (!current || currentIsStale || snap.game !== current.game || snap.turn < current.turn) {
             emit(resuming ? `game in progress (turn ${snap.turn})` : 'game started');
+            playing = true;
+            opponent.reset();
+          }
+          const played = opponent.update(snap);
+          if (tips && played.length && !resuming) {
+            const respond = snap.priority === 'ME' && snap.stack ? ' (you can respond)' : '';
+            emit(withBoard(`opponent played turn ${snap.turn}: ${played.join('; ')}${respond}`, snap));
+          }
+          const endKey = `${snap.game}/${snap.turn}`;
+          if (tips && snap.active === 'OPP' && snap.phase === 'end' && !endSteps.has(endKey) && !resuming) {
+            endSteps.add(endKey);
+            emit(withBoard(`opponent end step turn ${snap.turn}`, snap));
           }
           currentIsStale = false;
           if (resuming) {
@@ -203,12 +239,10 @@ export async function runWatch(
       if (tips && current && !currentIsStale && Date.now() - changedAt >= debounceMs) {
         const kind = decisionPoint(current);
         const key = kind ? decisionKey(current, kind) : null;
-        if (kind && key && !announced.has(key)) {
+        // The opponent's spells are reported as they're played, so responding needs no event of its own.
+        if (kind && kind !== 'respond' && key && !announced.has(key)) {
           announced.add(key);
-          const reference = cards.linesFor(cardNames(current.text));
-          const lines = [`decision turn ${current.turn}: ${kind}`, `<current_state>\n${current.text}\n</current_state>`];
-          if (reference) lines.push(`<card_reference>\n${reference}\n</card_reference>`);
-          emit(lines.join('\n'));
+          emit(withBoard(`decision turn ${current.turn}: ${kind}`, current));
         }
       }
       await sleep(pollMs, undefined, { signal });
