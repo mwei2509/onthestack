@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { Command } from 'commander';
 import { CardReference } from '../cards.js';
+import { boardFacts } from '../facts.js';
 import { dataDir, liveStateFile } from '../paths.js';
 import { latestDeck, readTail } from '../policy.js';
 import { cardNames, decisionPoint, parse } from '../state.js';
@@ -17,6 +18,7 @@ export const stateCommand = withPathOptions(new Command('state'))
     const kind = decisionPoint(snap);
     const cards = await CardReference.load(carddb);
     console.log(`<current_state>\n${snap.text}\n</current_state>`);
+    console.log(`<facts>\n${boardFacts(snap, cards).join('\n')}\n</facts>`);
     console.log(`Decision point: ${kind ? `${kind} (turn ${snap.turn})` : 'none'}`);
     const reference = cards.linesFor(cardNames(snap.text));
     if (reference) console.log(`<card_reference>\n${reference}\n</card_reference>`);

@@ -80,6 +80,11 @@ export class CardReference {
     return this.nameByGrp.size;
   }
 
+  /** The card's cost, size and rules text as linesFor shows it. */
+  textOf(name: string): string | undefined {
+    return this.byName.get(name);
+  }
+
   linesFor(names: Iterable<string>): string {
     const out: string[] = [];
     for (const name of names) {

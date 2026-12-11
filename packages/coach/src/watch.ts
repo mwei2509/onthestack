@@ -3,6 +3,7 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, rmSync, statSy
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { CardReference } from './cards.js';
+import { boardFacts } from './facts.js';
 import { OpponentTracker } from './opponent.js';
 import { EXTRACTOR, ensureDataDir, liveStateFile } from './paths.js';
 import { latestDeck, latestEventId, readTail, tipsAllowed } from './policy.js';
@@ -147,7 +148,7 @@ export async function runWatch(
   const endSteps = new Set<string>();
   const withBoard = (headline: string, snap: Snapshot) => {
     const reference = cards.linesFor(cardNames(snap.text));
-    const lines = [headline, `<current_state>\n${snap.text}\n</current_state>`];
+    const lines = [headline, `<current_state>\n${snap.text}\n</current_state>`, `<facts>\n${boardFacts(snap, cards).join('\n')}\n</facts>`];
     if (reference) lines.push(`<card_reference>\n${reference}\n</card_reference>`);
     return lines.join('\n');
   };
