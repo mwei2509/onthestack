@@ -180,7 +180,7 @@ The part of an Ability definition the engine doesn't apply itself, kept as the O
 _Avoid_: reminder text, note
 
 **Unmodeled**:
-A card, or part of a card, whose effect the app cannot express. It becomes a PlayerTask asking players to check the card, never a guess.
+A card, or part of a card, whose effect the app cannot express. Its Oracle sentence shows once on the readback note where the card arrives, and players say what happens; never a guess (ADR 0161).
 _Avoid_: unsupported, unknown
 
 **Rules assistant**:

@@ -183,7 +183,7 @@ The kinds are:
 - `castOption` (warp and similar)
 - `spell` (instants and sorceries)
 - `mana` (not tracked)
-- `unmodeled`, which becomes a "check this card" PlayerTask
+- `unmodeled`, whose Oracle sentence shows once on the readback note where its card enters or, for an instant or sorcery, is cast (ADR 0161)
 
 Effects are a `gameAction`, a `playerTask` (for anything that touches a hand or library) or an Oracle reminder (`oracle`, the sentence for whatever the engine doesn't apply, ADR 0131). The `gameAction`s are the five effects ADR 0031 applies, plus moving an object:
 - `life` (gain, or lose with `lose: true`)

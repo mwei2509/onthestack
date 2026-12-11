@@ -34,6 +34,16 @@ const cards: Record<string, CardDefinition> = {
       effect: [{ oracle: 'Whenever a creature you control deals combat damage to an opponent, you may draw a card.' }],
     }],
   },
+  'Rhystic Study': {
+    name: 'Rhystic Study',
+    types: ['Enchantment'],
+    abilities: [{ id: 'rhystic-study#1', kind: 'unmodeled', text: 'Whenever an opponent casts a spell, you may draw a card unless that player pays {1}.' }],
+  },
+  'Mystic Bargain': {
+    name: 'Mystic Bargain',
+    types: ['Sorcery'],
+    abilities: [{ id: 'mystic-bargain#1', kind: 'unmodeled', text: 'Each player chooses a card in their hand.' }],
+  },
   'Blood Artist': {
     ...creature('Blood Artist', 0, 1),
     abilities: [{
@@ -188,6 +198,32 @@ describe('readbackNotes', () => {
       s.battlefield('tester', 'Cleric Class');
       s.say(1, 'main1', 'melissa', { type: 'life', playerId: 'melissa', delta: 3 });
       s.say(1, 'main1', 'melissa', { type: 'life', playerId: 'tester', delta: -2 });
+      expect(notesOf(s.runUntil(1, 'main2'))).toEqual([]);
+    });
+  });
+
+  describe('unmodeled abilities (ADR 0161)', () => {
+    const rhystic = { card: 'Rhystic Study', controllerId: 'melissa', oracle: 'Whenever an opponent casts a spell, you may draw a card unless that player pays {1}.' };
+
+    it("show on the note of the card's resolving as it enters, once", () => {
+      const s = scenario({ seats: ['melissa', 'tester'], life: 20, cards });
+      s.say(1, 'main1', 'melissa', { type: 'cast', card: 'Rhystic Study' });
+      expect(notesOf(s.runUntil(1, 'main2'))).toEqual([
+        expect.objectContaining({ cause: expect.objectContaining({ stackItem: 'k1', card: 'Rhystic Study' }), reminders: [rhystic] }),
+      ]);
+    });
+
+    it('show on the cast of an instant or sorcery, which never enters', () => {
+      const s = scenario({ seats: ['melissa', 'tester'], life: 20, cards });
+      s.say(1, 'main1', 'melissa', { type: 'cast', card: 'Mystic Bargain' });
+      const reminders = notesOf(s.runUntil(1, 'main2')).flatMap((n) => n.reminders ?? []);
+      expect(reminders).toEqual([{ card: 'Mystic Bargain', controllerId: 'melissa', oracle: 'Each player chooses a card in their hand.' }]);
+    });
+
+    it("don't show again for a card already out", () => {
+      const s = scenario({ seats: ['melissa', 'tester'], life: 20, cards });
+      s.battlefield('melissa', 'Rhystic Study');
+      s.say(1, 'main1', 'tester', { type: 'life', playerId: 'tester', delta: 2 });
       expect(notesOf(s.runUntil(1, 'main2'))).toEqual([]);
     });
   });

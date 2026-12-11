@@ -38,7 +38,7 @@ export interface ReadbackNote {
   cause: NoteCause;
   entry: { playerStatement: PlayerStatementId } | { step: Step };
   effects: NoteEffect[];
-  /** What the card says the engine doesn't apply, as its Oracle sentences (ADR 0141, 0155). */
+  /** What the card says the engine doesn't apply, as its Oracle sentences (ADR 0141, 0155, 0161). */
   reminders?: Reminder[];
 }
 
@@ -140,6 +140,26 @@ export function readbackNotes(turnStart: GameState, events: GameEvent[]): Readba
     const before = looksBack(e) ? scanAlwaysOn(board, e) : [];
     reduceInto(board, e);
     const found = looksBack(e) ? before : scanAlwaysOn(board, e);
+    attach(e, owner, [...found, ...unmodeled(e)]);
+  }
+
+  /**
+   * What a card's Translation couldn't place, shown once where the card arrives: as it enters the battlefield, or as
+   * an instant or sorcery is cast (ADR 0161).
+   */
+  function unmodeled(e: GameEvent): Reminder[] {
+    const arrivals =
+      e.type === 'ZoneChanged' && e.to === 'battlefield'
+        ? e.moves.map((m) => ({ card: m.card, controllerId: m.controllerId ?? m.ownerId }))
+        : e.type === 'SpellCast' && board.cards[e.card]?.types.some((t) => t === 'Instant' || t === 'Sorcery')
+          ? [{ card: e.card, controllerId: e.casterId }]
+          : [];
+    return arrivals.flatMap(({ card, controllerId }) =>
+      (board.cards[card]?.abilities ?? []).flatMap((a) => (a.kind === 'unmodeled' ? [{ card, controllerId, oracle: a.text }] : [])),
+    );
+  }
+
+  function attach(e: GameEvent, owner: Owner, found: Reminder[]) {
     if (found.length === 0) return;
     const target = owner === 'none' ? open(`always:${e.id}`, () => ({ cause: { alwaysOn: true }, entry: { step } })) : 'note' in owner ? owner : following(owner, e);
     const note = notes.get((target as { note: string }).note)!;

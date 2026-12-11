@@ -7,7 +7,7 @@ import { libraryDecks, type Deck, type DeckSource } from './decks.js';
 import { claimJoinCode, retireJoinCode, touchJoinCode } from './joinCodes.js';
 import type { GameDeck } from './decks/api.js';
 import { versionCards } from './decks/store.js';
-import { loadGameCards, NO_CARDS, withCards, withoutDeckCards, type GameCards } from './gameCards.js';
+import { cardsChanged, loadGameCards, NO_CARDS, withCards, withoutDeckCards, type GameCards } from './gameCards.js';
 import { DeviceMessage, type GameSummary, type Ended, type InterpretationRecord, type ServerMessage, type StatementStatus, type TurnLog } from './protocol.js';
 
 interface Seat {
@@ -349,6 +349,7 @@ export class Game extends DurableObject<Env> {
           ...(answering ? { answering } : {}),
         });
         turn.transcriptVersion++;
+        await this.refreshCards(turn);
         return;
       }
       case 'retryInterpretation': {
@@ -619,6 +620,24 @@ export class Game extends DurableObject<Env> {
   private async save(): Promise<void> {
     const turn = this.turn && { ...this.turn, turnStart: withoutDeckCards(this.turn.turnStart, this.cards) };
     await this.ctx.storage.put({ setup: this.setup, version: this.version, turn });
+  }
+
+  /**
+   * Picks up Translations drafted or changed since the cards were loaded (ADR 0154). The replay that follows every
+   * change then applies them to the whole turn. A failed read keeps the cards the game has.
+   */
+  private async refreshCards(turn: Turn): Promise<void> {
+    const versionIds = Object.values(this.setup?.decks ?? {}).flatMap((d) => (d.versionId ? [d.versionId] : []));
+    let fresh: GameCards;
+    try {
+      fresh = await loadGameCards(this.env.DB, versionIds);
+    } catch (e) {
+      console.error('Refreshing the game\'s cards failed', e);
+      return;
+    }
+    if (!cardsChanged(this.cards, fresh)) return;
+    turn.turnStart = withCards(withoutDeckCards(turn.turnStart, this.cards), fresh);
+    this.cards = fresh;
   }
 
   /** The cards of every seat's Deck version. Games from before versions have none (ADR 0119). */
