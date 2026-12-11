@@ -78,4 +78,20 @@ describe('decisionPoint', () => {
     expect(decisionKey({ ...snap, stack: 'A' }, 'respond')).not.toBe(decisionKey({ ...snap, stack: 'B' }, 'respond'));
     expect(decisionKey({ ...snap, stack: 'A' }, 'main_phase')).toBe(decisionKey({ ...snap, stack: 'B' }, 'main_phase'));
   });
+
+  it('finds card names on the labelled stack and in the combat line', () => {
+    const text = [
+      'STACK {OPP spell: Blasphemous Edict; ME ability: Hinterland Sanctifier}',
+      'COMBAT attacks={OPP: Syr Vondam, Sunstar Exemplar -> Ajani Resolute; OPP: Bloodghast -> ME} blocks={ME: Haliya, Guided by Light -> Bloodghast}',
+    ].join('\n');
+    expect(cardNames(text)).toEqual([
+      'Blasphemous Edict',
+      'Hinterland Sanctifier',
+      'Syr Vondam, Sunstar Exemplar',
+      'Ajani Resolute',
+      'Bloodghast',
+      'Haliya, Guided by Light',
+    ]);
+  });
 });
+

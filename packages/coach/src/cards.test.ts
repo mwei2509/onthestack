@@ -50,7 +50,25 @@ describe('CardReference', () => {
       },
     ]);
     expect(cleric.linesFor(['Starscape Cleric'])).toBe(
-      "- Starscape Cleric: {1}{B} | Offspring {2}{B} Flying Starscape Cleric can't block. {T}: Add {B}.",
+      "- Starscape Cleric: {1}{B} | Offspring {2}{B} Flying Starscape Cleric can't block. {T}: Add {B}. " +
+        '(Offspring: you may pay the offspring cost in addition as you cast it. If you do, when it enters, create a 1/1 token copy of it.)',
+    );
+  });
+
+  it('explains keywords Arena prints bare, and drops formatting tags', () => {
+    const haliya = new CardReference([
+      {
+        grpId: 8,
+        name: 'Haliya, Guided by Light',
+        manaCost: 'o2oW',
+        power: '3',
+        toughness: '3',
+        abilityTexts: ['<i>Infusion</i><nobr> —</nobr> You gain 1 life.', 'Warp {oW}'],
+      },
+    ]);
+    expect(haliya.linesFor(['Haliya, Guided by Light'])).toBe(
+      '- Haliya, Guided by Light: {2}{W} | 3/3 | Infusion — You gain 1 life. Warp {W} ' +
+        '(Warp: you may cast this card from your hand for its warp cost. If you do, exile it at the beginning of the next end step; later, you may cast it from exile, but not on the turn it was exiled.)',
     );
   });
 

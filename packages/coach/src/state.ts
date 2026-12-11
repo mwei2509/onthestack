@@ -108,11 +108,18 @@ export function splitNames(braced: string): string[] {
   return names;
 }
 
+const WHO_PREFIX_RE = /^(?:ME|OPP|\?)(?: spell| ability)?: /;
+const PLAYERS = new Set(['ME', 'OPP', '?']);
+
 export function cardNames(text: string): string[] {
   const seen: string[] = [];
   for (const [braced] of text.matchAll(/\{[^{}]*\}/g)) {
-    for (const name of splitNames(braced)) {
-      if (!name.includes('=') && !seen.includes(name)) seen.push(name);
+    // Stack and COMBAT entries read 'OPP spell: Name' and 'OPP: Attacker -> Target'.
+    for (const entry of splitNames(braced)) {
+      for (const part of entry.replace(WHO_PREFIX_RE, '').split(' -> ')) {
+        const name = part.trim();
+        if (name && !name.includes('=') && !PLAYERS.has(name) && !seen.includes(name)) seen.push(name);
+      }
     }
   }
   return seen;

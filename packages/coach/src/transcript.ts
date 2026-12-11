@@ -17,6 +17,12 @@ export async function transcript(playerLog: string, carddb: string, nthFromEnd =
   return result.stdout.slice(header.index);
 }
 
+/** Whoever takes turn 1 is on the play. */
+export function playOrDraw(text: string): 'play' | 'draw' | null {
+  const first = /^=== Turn 1: (Me|Opponent) ===$/m.exec(text)?.[1];
+  return first === 'Me' ? 'play' : first === 'Opponent' ? 'draw' : null;
+}
+
 export function matchId(text: string): string {
   return HEADER_RE.exec(text)?.[2]?.slice(0, 8) ?? 'game';
 }

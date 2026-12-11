@@ -40,9 +40,10 @@ She's not chasing rank; she wants to understand the game more deeply. Teach, don
 
 Live coaching needs speed and the review needs depth, so the review is written by a subagent on Opus while the live session can run on a faster model. Start it with the Agent tool, `model: "opus"`, and give it these steps (1 to 3) as its task, the `--game` number, and the tips you gave and questions she asked this game. Tell it to return the review and the saved path. Then post the review in the chat and do steps 4 and 5 yourself. If the session is already on Opus, do it all yourself.
 
-1. Run `coach transcript` (`--game 2` for the game before, and so on) and `coach practice`. Lines starting "My hand" or "I ..." are her; "Opponent" lines are the opponent.
+1. Run `coach transcript` (`--game 2` for the game before, and so on) and `coach practice`. Lines starting "My hand" or "I ..." are her; "Opponent" lines are the opponent. The line after the transcript says whether she was on the play or the draw.
 2. Write the review in Markdown, addressed to her as "you":
-   - `## Summary`: two or three sentences: how the game was won or lost, and the turn it turned.
+   - Use every card's full name, exactly as in the transcript and the card reference ("Moseo, Vein's New Dean", not "Moseo"), and describe a card only from its text in the card reference, never from memory.
+   - `## Summary`: start with whether she was on the play or the draw, then two or three sentences: how the game was won or lost, and the turn it turned.
    - `## Key moments`: the 3 to 5 decisions that mattered most. For each: the turn, what she did, the better line if there was one (which cards, which order, which attacks or blocks), and the principle. If her line was right, say so and why. Don't nitpick decisions that didn't matter.
    - `## What went well`: one to three things to keep doing.
    - `## Practice focus`: one specific, actionable habit for next game.
