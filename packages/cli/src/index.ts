@@ -1,4 +1,5 @@
 import { Command } from 'commander';
+import { coachCommand } from './commands/coach.js';
 import { gameCommand } from './commands/game.js';
 import { reportsCommand } from './commands/reports.js';
 import { seedCommand } from './commands/seed.js';
@@ -13,6 +14,7 @@ program.addCommand(startCommand);
 program.addCommand(gameCommand);
 program.addCommand(reportsCommand);
 program.addCommand(seedCommand);
+program.addCommand(coachCommand);
 
 program.parseAsync(process.argv).catch((err: unknown) => {
   console.error(err);
