@@ -7451,6 +7451,11 @@ def extract_game_plays(
         for obj in gsm.get("gameObjects", []):
             if obj.get("instanceId") is not None:
                 objects[obj["instanceId"]] = obj
+                # arena-coach: Arena's own object state is newer than a zone remembered
+                # from an earlier ZoneTransfer. Without this, a destroyed card's old id,
+                # re-sent in Limbo, was put back on the battlefield. Zone moves in this
+                # same message are still applied after, by reconcile_zone_transfer_objects.
+                annotation_object_zones.pop(obj["instanceId"], None)
                 record_object_history(
                     obj["instanceId"],
                     "object",
