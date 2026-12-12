@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -27,12 +27,15 @@ describe.skipIf(!existsSync(SAVED))('runWatch on a replayed game (pnpm fixtures)
     await runWatch(log, CARDDB, { emit: (line) => lines.push(line), debounceMs: 150, gameOverDelayMs: 500, maxGames: 1 });
     expect(lines[0]).toBe('queue Play: live tips on');
     expect(lines).toContain('game started');
-    const decision = lines.find((l) => /^decision turn \d+: main_phase\n/.test(l));
+    const decision = lines.find((l) => /^decision turn \d+: main_phase \[event \d+\]\n/.test(l));
     expect(decision).toContain('<game>\nTurn ');
     expect(decision).toContain('<facts>\nYour untapped mana: ');
     const played = lines.filter((l) => l.startsWith('opponent played turn '));
     expect(played.length).toBeGreaterThan(0);
-    expect(played[0]).toMatch(/^opponent played turn \d+: Card \d+.*\n<game>/);
+    expect(played[0]).toMatch(/^opponent played turn \d+: Card \d+.* \[event (\d+)\]\n<game>/);
+    const numbers = lines.flatMap((l) => /\[event (\d+)\]/.exec(l)?.[1] ?? []).map(Number);
+    expect(numbers).toEqual([...numbers].sort((a, b) => a - b));
+    expect(Number(readFileSync(join(home, 'latest_event.txt'), 'utf8'))).toBe(lines.length);
     expect(lines.some((l) => /^decision turn \d+: respond/.test(l))).toBe(false);
     expect(lines.at(-1)).toBe('game over');
     expect(new Set(lines).size).toBe(lines.length);
@@ -56,7 +59,7 @@ describe.skipIf(!existsSync(SAVED))('runWatch on a replayed game (pnpm fixtures)
       maxGames: 1,
     });
     expect(lines.filter((l) => l === 'game started' || l.startsWith('game in progress'))).toEqual(['game started']);
-    expect(lines.some((l) => /^decision turn \d+: main_phase\n/.test(l))).toBe(true);
+    expect(lines.some((l) => /^decision turn \d+: main_phase \[event \d+\]\n/.test(l))).toBe(true);
     expect(lines.at(-1)).toBe('game over');
     expect(carddbLookups).toBe(1);
   }, 60_000);

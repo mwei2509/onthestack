@@ -55,13 +55,13 @@ The skill drives these commands, which also work by hand (`stx coach <command>`,
 
 | Command | What it prints |
 | --- | --- |
-| `watch` | One line per queue, game start and game end; outside prize events, also per decision point, card the opponent plays and opponent's end step, each with the board and its cards' rules text |
+| `watch` | One line per queue, game start and game end; outside prize events, also per decision point, card the opponent plays, opponent's end step and lethal on board, each numbered and with the game, its facts and its cards' rules text |
 | `state [--json]` | The current game, its facts and its cards' rules text while `watch` runs; `--json` for the structured snapshot |
 | `deck` | The deck you last queued with, with rules text |
 | `transcript [--game n]` | A finished game turn by turn, with rules text |
 | `practice` | The practice focuses from your last few reviews |
 | `save-review [--game n]` | Saves a review read from stdin |
-| `say <text>` | Reads text aloud without waiting, cutting off anything still being read |
+| `say [--if-current N] <text>` | Reads text aloud without waiting, cutting off anything still being read; with `--if-current`, only if `watch` hasn't printed a newer event than N |
 | `replay <log> --out <file>` | Writes a saved log into a fake Player.log at game speed |
 | `check` | Whether Arena's log, card database and Python are found |
 

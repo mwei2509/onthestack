@@ -53,6 +53,44 @@ export function canPay(cost: Cost, sources: string[][]): boolean {
 const sum = (permanents: Permanent[]) => permanents.reduce((total, p) => total + (p.power ?? 0), 0);
 const flies = (p: Permanent) => p.keywords.includes('flying');
 
+export interface CombatTotals {
+  myLife: number | null;
+  theirLife: number | null;
+  /** Power of her creatures that can attack now. */
+  myPower: number;
+  myFlying: number;
+  blockers: number;
+  airBlockers: number;
+  /** Power of all their creatures, which untap for their turn. */
+  theirPower: number;
+  theirFlying: number;
+}
+
+export function combatTotals(game: GameState, cards: CardReference): CombatTotals {
+  const mine = permanentsOf(game, 'me').filter(isCreature);
+  const theirs = permanentsOf(game, 'opponent').filter(isCreature);
+  const attackers = mine.filter((p) => !p.tapped && (!p.summoningSick || p.keywords.includes('haste')));
+  const blockers = theirs.filter((p) => !p.tapped && !/can't block/.test(cards.textOf(p.name) ?? ''));
+  return {
+    myLife: game.players.me?.life ?? null,
+    theirLife: game.players.opponent?.life ?? null,
+    myPower: sum(attackers),
+    myFlying: sum(attackers.filter(flies)),
+    blockers: blockers.length,
+    airBlockers: blockers.filter((p) => flies(p) || p.keywords.includes('reach')).length,
+    theirPower: sum(theirs),
+    theirFlying: sum(theirs.filter(flies)),
+  };
+}
+
+/** Lethal on board if nothing is blocked: hers against their life, theirs against hers. */
+export function lethalOnBoard(totals: CombatTotals): { mine: boolean; theirs: boolean } {
+  return {
+    mine: totals.theirLife !== null && totals.myPower > 0 && totals.myPower >= totals.theirLife,
+    theirs: totals.myLife !== null && totals.theirPower > 0 && totals.theirPower >= totals.myLife,
+  };
+}
+
 /**
  * Sums the model would otherwise do in its head: untapped mana, what it can cast, and each
  * side's attacking power against the other's life. It ignores tricks, activated abilities and
@@ -78,22 +116,15 @@ export function boardFacts(game: GameState, cards: CardReference): string[] {
     facts.push(`Castable with it: ${castable.size ? [...castable].join(', ') : 'nothing'}.${notText}`);
   }
 
-  const myLife = game.players.me?.life ?? null;
-  const theirLife = game.players.opponent?.life ?? null;
-  const mine = permanentsOf(game, 'me').filter(isCreature);
-  const theirs = permanentsOf(game, 'opponent').filter(isCreature);
-  const attackers = mine.filter((p) => !p.tapped && (!p.summoningSick || p.keywords.includes('haste')));
-  const blockers = theirs.filter((p) => !p.tapped && !/can't block/.test(cards.textOf(p.name) ?? ''));
-  const airBlockers = blockers.filter((p) => flies(p) || p.keywords.includes('reach'));
-  const power = sum(attackers);
-  const lethal = theirLife !== null && power >= theirLife ? ': lethal if unblocked' : '';
+  const t = combatTotals(game, cards);
+  const lethal = lethalOnBoard(t);
   facts.push(
-    `Your creatures that can attack now: ${power} power (${sum(attackers.filter(flies))} flying) against their ${theirLife ?? '?'} life${lethal}. ` +
-      `Their untapped creatures that could block: ${blockers.length} (${airBlockers.length} with flying or reach).`,
+    `Your creatures that can attack now: ${t.myPower} power (${t.myFlying} flying) against their ${t.theirLife ?? '?'} life${lethal.mine ? ': lethal if unblocked' : ''}. ` +
+      `Their untapped creatures that could block: ${t.blockers} (${t.airBlockers} with flying or reach).`,
   );
-  const theirPower = sum(theirs);
-  const danger = myLife !== null && theirPower >= myLife ? ': lethal next turn if none of it is blocked' : '';
-  facts.push(`Their creatures: ${theirPower} power (${sum(theirs.filter(flies))} flying) against your ${myLife ?? '?'} life${danger}.`);
+  facts.push(
+    `Their creatures: ${t.theirPower} power (${t.theirFlying} flying) against your ${t.myLife ?? '?'} life${lethal.theirs ? ': lethal next turn if none of it is blocked' : ''}.`,
+  );
 
   const attacks = game.battlefield.filter((p) => p.controller === 'opponent' && p.attacking);
   if (attacks.length) {

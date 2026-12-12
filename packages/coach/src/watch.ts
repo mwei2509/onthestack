@@ -1,13 +1,13 @@
 import type { ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { CardReference } from './cards.js';
 import { decisionKey, decisionPoint } from './decisions.js';
-import { boardFacts } from './facts.js';
+import { boardFacts, combatTotals, lethalOnBoard } from './facts.js';
 import { gameKey, type GameState } from './game.js';
 import { OpponentTracker } from './opponent.js';
-import { EXTRACTOR, ensureDataDir, liveGameFile } from './paths.js';
+import { EXTRACTOR, ensureDataDir, latestEventFile, liveGameFile } from './paths.js';
 import { readTail, tipsAllowed } from './policy.js';
 import { spawnPython } from './python.js';
 import { namesInGame, renderGame } from './render.js';
@@ -41,14 +41,29 @@ export function describeGame(game: GameState, cards: CardReference): string {
  * plays, the opponent's end step and a game ending. Everything but the queue and game lines
  * comes with the game, so the coach can speak without asking for it. Nothing is printed for a
  * prize event's decisions or plays (ADR 0164), whatever the coach is told.
+ *
+ * Each event that comes with the game is numbered (`[event N]`), and the newest number is
+ * kept in a file, so `coach say --if-current N` can drop advice the game has moved past
+ * (ADR 0169). Lethal on board for either side gets an event of its own, once per side per turn.
  */
 export async function runWatch(
   playerLog: string,
   carddb: string,
-  { emit = (line) => console.log(line), debounceMs = 1000, pollMs = 250, gameOverDelayMs = 3000, findCarddb, maxGames, signal }: WatchOptions = {},
+  { emit: print = (line) => console.log(line), debounceMs = 1000, pollMs = 250, gameOverDelayMs = 3000, findCarddb, maxGames, signal }: WatchOptions = {},
 ): Promise<void> {
   const dataDir = ensureDataDir();
   const gameFile = liveGameFile();
+  const eventFile = latestEventFile();
+  let eventNumber = 0;
+  const emit = (line: string) => {
+    eventNumber += 1;
+    writeFileSync(eventFile, String(eventNumber));
+    print(line);
+  };
+  /** An event that comes with the game, numbered so stale advice about it can be dropped. */
+  const emitWithGame = (headline: string, game: GameState) => {
+    emit(`${headline} [event ${eventNumber + 1}]\n${describeGame(game, cards)}`);
+  };
   if (!existsSync(playerLog)) emit(`waiting for ${playerLog} (is Arena running with Detailed Logs on?)`);
   while (!existsSync(playerLog)) await sleep(2000, undefined, { signal });
 
@@ -135,12 +150,25 @@ export async function runWatch(
             const played = opponent.update(next);
             if (tips && played.length && !resuming) {
               const respond = next.priority === 'me' && next.stack.length ? ' (you can respond)' : '';
-              emit(`opponent played turn ${next.turn}: ${played.join('; ')}${respond}\n${describeGame(next, cards)}`);
+              emitWithGame(`opponent played turn ${next.turn}: ${played.join('; ')}${respond}`, next);
             }
             const endKey = `${key}/${next.turn}/end`;
             if (tips && next.active === 'opponent' && next.phase === 'end' && !announced.has(endKey) && !resuming) {
               announced.add(endKey);
-              emit(`opponent end step turn ${next.turn}\n${describeGame(next, cards)}`);
+              emitWithGame(`opponent end step turn ${next.turn}`, next);
+            }
+            if (tips && !resuming) {
+              const lethal = lethalOnBoard(combatTotals(next, cards));
+              const mineKey = `${key}/${next.turn}/lethal/me`;
+              if (lethal.mine && next.active === 'me' && !announced.has(mineKey)) {
+                announced.add(mineKey);
+                emitWithGame(`lethal turn ${next.turn}: you have lethal on board if it's unblocked`, next);
+              }
+              const theirsKey = `${key}/${next.turn}/lethal/opponent`;
+              if (lethal.theirs && !announced.has(theirsKey)) {
+                announced.add(theirsKey);
+                emitWithGame(`lethal turn ${next.turn}: the opponent has lethal on board if nothing is blocked`, next);
+              }
             }
             if (resuming) {
               // No catch-up decision for the moment watching started.
@@ -165,7 +193,7 @@ export async function runWatch(
         const key = kind ? decisionKey(game, kind) : null;
         if (kind && key && !announced.has(key)) {
           announced.add(key);
-          emit(`decision turn ${game.turn}: ${kind}\n${describeGame(game, cards)}`);
+          emitWithGame(`decision turn ${game.turn}: ${kind}`, game);
         }
       }
       await sleep(pollMs, undefined, { signal });
