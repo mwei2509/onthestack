@@ -1,6 +1,5 @@
 import type { CardReference } from './cards.js';
-import { boardEntries, splitTopLevel, type BoardEntry } from './opponent.js';
-import type { Snapshot } from './state.js';
+import { isCreature, isLand, permanentsOf, type GameState, type Permanent } from './game.js';
 
 const COLORS = ['W', 'U', 'B', 'R', 'G'];
 const BASICS: Record<string, string> = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G', Wastes: 'C' };
@@ -23,10 +22,15 @@ export interface Cost {
   colored: string[];
 }
 
-/** The parser's compact cost ('2WB'); X counts as 0. */
+/** Arena's compact cost ('o2oWoB'); X counts as 0 and hybrid symbols as their first colour. */
 export function parseCost(cost: string): Cost {
-  const generic = Number(/^\d+/.exec(cost)?.[0] ?? 0);
-  return { generic, colored: [...cost.replace(/^\d+/, '')].filter((c) => 'WUBRGC'.includes(c)) };
+  let generic = 0;
+  const colored: string[] = [];
+  for (const part of cost.split('o').filter(Boolean)) {
+    if (/^\d+$/.test(part)) generic += Number(part);
+    else if (part !== 'X' && 'WUBRGC'.includes(part[0] ?? '')) colored.push(part[0] ?? '');
+  }
+  return { generic, colored };
 }
 
 /** Whether each source (one mana, from a set of colours) can be matched to the cost. */
@@ -46,81 +50,61 @@ export function canPay(cost: Cost, sources: string[][]): boolean {
   return assign(0, sources.map(() => false));
 }
 
-interface HandCard {
-  name: string;
-  cost: string | null;
-}
-
-function hand(snap: Snapshot): HandCard[] {
-  const line = snap.text.split('\n').find((l) => l.startsWith('ME life='));
-  const braced = /\{(.*)\}\s*$/.exec(line ?? '')?.[1] ?? '';
-  return splitTopLevel(braced).flatMap((part) => {
-    const name = part.replace(/^\d+x /, '').replace(/\s*\[.*$/, '').trim();
-    const cost = /\[cost ([^\]]+)\]/.exec(part)?.[1] ?? null;
-    return name && name !== '-' ? [{ name, cost }] : [];
-  });
-}
-
-function power(entry: BoardEntry): number {
-  return Number(/^(-?\d+)\//.exec(entry.details[0] ?? '')?.[1] ?? 0);
-}
-
-const has = (entry: BoardEntry, keyword: string) => entry.details.some((d) => d.split(/;\s*/).includes(keyword));
-const total = (entries: BoardEntry[]) => entries.reduce((sum, e) => sum + power(e) * e.count, 0);
-const count = (entries: BoardEntry[]) => entries.reduce((sum, e) => sum + e.count, 0);
-
-function life(snap: Snapshot, who: 'ME' | 'OPP'): number | null {
-  const value = Number(snap.life[who]);
-  return Number.isFinite(value) ? value : null;
-}
+const sum = (permanents: Permanent[]) => permanents.reduce((total, p) => total + (p.power ?? 0), 0);
+const flies = (p: Permanent) => p.keywords.includes('flying');
 
 /**
  * Sums the model would otherwise do in its head: untapped mana, what it can cast, and each
- * side's attacking power against the other's life. It ignores tricks, abilities and combat
- * keywords other than flying and reach, so it's a floor to reason from, not the answer.
+ * side's attacking power against the other's life. It ignores tricks, activated abilities and
+ * combat keywords other than flying and reach, so it's a floor to reason from, not the answer.
  */
-export function boardFacts(snap: Snapshot, cards: CardReference): string[] {
+export function boardFacts(game: GameState, cards: CardReference): string[] {
   const facts: string[] = [];
-  const lands = boardEntries(snap, 'ME', 'land').filter((e) => !e.tapped);
-  const sources: string[][] = [];
-  const described: string[] = [];
-  for (const land of lands) {
-    const colors = landColors(land.name, cards);
-    for (let i = 0; i < land.count; i += 1) sources.push(colors);
-    described.push(`${land.count > 1 ? `${land.count}x ` : ''}${land.name}: ${colors.join('/') || '?'}`);
-  }
+  const lands = permanentsOf(game, 'me').filter((p) => isLand(p) && !p.tapped);
+  const sources = lands.map((land) => landColors(land.name, cards));
+  const described = lands.map((land, i) => `${land.name}: ${sources[i]?.join('/') || '?'}`);
   facts.push(`Your untapped mana: ${sources.length}${described.length ? ` (${described.join('; ')})` : ''}.`);
 
-  const spells = hand(snap).filter((c) => c.cost);
-  if (spells.length) {
-    const castable = new Set<string>();
-    const not = new Map<string, string>();
-    for (const card of spells) {
-      if (canPay(parseCost(card.cost ?? ''), sources)) castable.add(card.name);
-      else not.set(card.name, card.cost ?? '');
-    }
-    const castText = castable.size ? [...castable].join(', ') : 'nothing';
-    const notText = not.size ? ` Not castable: ${[...not].map(([name, cost]) => `${name} (${cost})`).join(', ')}.` : '';
-    facts.push(`Castable with it: ${castText}.${notText}`);
+  const castable = new Set<string>();
+  const notCastable = new Map<string, string>();
+  for (const card of game.players.me?.hand ?? []) {
+    const cost = cards.costOf(card.name);
+    if (!cost) continue;
+    if (canPay(parseCost(cost), sources)) castable.add(card.name);
+    else notCastable.set(card.name, cost.split('o').filter(Boolean).map((p) => `{${p}}`).join(''));
+  }
+  if (castable.size || notCastable.size) {
+    const notText = notCastable.size ? ` Not castable: ${[...notCastable].map(([n, c]) => `${n} (${c})`).join(', ')}.` : '';
+    facts.push(`Castable with it: ${castable.size ? [...castable].join(', ') : 'nothing'}.${notText}`);
   }
 
-  const mine = boardEntries(snap, 'ME', 'creature');
-  const theirs = boardEntries(snap, 'OPP', 'creature');
-  const myLife = life(snap, 'ME');
-  const theirLife = life(snap, 'OPP');
-  const attackers = mine.filter((e) => !e.tapped && !e.details.includes('summoning sick'));
-  const attackPower = total(attackers);
-  const flying = total(attackers.filter((e) => has(e, 'flying')));
-  const blockers = theirs.filter((e) => !e.tapped && !has(e, "can't block"));
-  const airBlockers = blockers.filter((e) => has(e, 'flying') || has(e, 'reach'));
-  const lethal = theirLife !== null && attackPower >= theirLife ? ': lethal if unblocked' : '';
+  const myLife = game.players.me?.life ?? null;
+  const theirLife = game.players.opponent?.life ?? null;
+  const mine = permanentsOf(game, 'me').filter(isCreature);
+  const theirs = permanentsOf(game, 'opponent').filter(isCreature);
+  const attackers = mine.filter((p) => !p.tapped && (!p.summoningSick || p.keywords.includes('haste')));
+  const blockers = theirs.filter((p) => !p.tapped && !/can't block/.test(cards.textOf(p.name) ?? ''));
+  const airBlockers = blockers.filter((p) => flies(p) || p.keywords.includes('reach'));
+  const power = sum(attackers);
+  const lethal = theirLife !== null && power >= theirLife ? ': lethal if unblocked' : '';
   facts.push(
-    `Your creatures that can attack now: ${attackPower} power (${flying} flying) against their ${theirLife ?? '?'} life${lethal}. ` +
-      `Their untapped creatures that could block: ${count(blockers)} (${count(airBlockers)} with flying or reach).`,
+    `Your creatures that can attack now: ${power} power (${sum(attackers.filter(flies))} flying) against their ${theirLife ?? '?'} life${lethal}. ` +
+      `Their untapped creatures that could block: ${blockers.length} (${airBlockers.length} with flying or reach).`,
   );
-  const theirPower = total(theirs);
-  const theirFlying = total(theirs.filter((e) => has(e, 'flying')));
+  const theirPower = sum(theirs);
   const danger = myLife !== null && theirPower >= myLife ? ': lethal next turn if none of it is blocked' : '';
-  facts.push(`Their creatures: ${theirPower} power (${theirFlying} flying) against your ${myLife ?? '?'} life${danger}.`);
+  facts.push(`Their creatures: ${theirPower} power (${sum(theirs.filter(flies))} flying) against your ${myLife ?? '?'} life${danger}.`);
+
+  const attacks = game.battlefield.filter((p) => p.controller === 'opponent' && p.attacking);
+  if (attacks.length) {
+    const targets = new Map<string, number>();
+    for (const attacker of attacks) {
+      const target = attacker.attacking && 'id' in attacker.attacking
+        ? (game.battlefield.find((p) => p.id === (attacker.attacking as { id: number }).id)?.name ?? 'a permanent')
+        : 'you';
+      targets.set(target, (targets.get(target) ?? 0) + (attacker.power ?? 0));
+    }
+    facts.push(`Power attacking each target: ${[...targets].map(([t, p]) => `${p} at ${t}`).join('; ')}.`);
+  }
   return facts;
 }

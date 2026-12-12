@@ -1210,9 +1210,14 @@ def resolve_input_paths(
     return player_log, carddb, warning
 
 
+# arena-coach: the exit code for a live log that Arena truncated.
+LOG_TRUNCATED_EXIT_CODE = 75
+
+
 def find_last_game_start(
     player_log: Path,
     player_names_by_match: dict[str, dict[int, str]] | None = None,
+    on_skipped_root=None,
 ) -> tuple[int, int]:
     """Return the byte offset and game number for the last match in Player.log."""
     last_start = 0
@@ -1235,6 +1240,9 @@ def find_last_game_start(
                 room_match_id, room_player_names = match_room_player_names(root)
                 if room_match_id and room_player_names:
                     player_names_by_match[room_match_id] = room_player_names
+            if on_skipped_root is not None:
+                # arena-coach: lets the caller keep the queue and deck from skipped lines.
+                on_skipped_root(root)
             for msg in root.get("greToClientEvent", {}).get("greToClientMessages", []):
                 gsm = msg.get("gameStateMessage")
                 if not gsm:
@@ -4110,6 +4118,7 @@ def extract_game_plays(
     live: bool = False,
     live_state_only: bool = False,
     live_state_path: Path | None = None,
+    live_state_json_path: Path | None = None,
     enum_value_names: dict[str, dict[int, str]] | None = None,
     keyword_value_names: dict[int, str] | None = None,
     card_metadata: dict[int, dict] | None = None,
@@ -4165,6 +4174,12 @@ def extract_game_plays(
     current_game_has_commanders = False
     known_local_seat = None
     missed_update_turns = []
+    # arena-coach: what the JSON snapshot reports beyond the board.
+    event_ids_by_match = {}
+    latest_connect_deck = []
+    current_game_number = None
+    current_game_marker = None
+    current_game_result = None
     # arena-coach: a choice between cards Arena is waiting for the local player to make.
     pending_card_choice = {}
     current_match_number = 0
@@ -6209,78 +6224,9 @@ def extract_game_plays(
             if resource_cards:
                 lines.append(f"{label} resources={{{'; '.join(resource_cards)}}}")
 
-        # arena-coach: who is attacking what, and who blocks whom. The board alone only
-        # shows tapped and untapped, so a vigilant attacker looks like it stayed home.
-        if current_turn_info.get("phase") == "Phase_Combat":
-            attacks = []
-            blocks = []
-            for iid, obj in sorted(objects.items()):
-                if not is_battlefield_zone(obj.get("zoneId")):
-                    continue
-                name = disambiguated_object_label(iid, objects, card_label)
-                if obj.get("attackState") == "AttackState_Attacking":
-                    target_id = (obj.get("attackInfo") or {}).get("targetId")
-                    if target_id in (1, 2):
-                        target = live_state_player_label(target_id)
-                    else:
-                        target = confident_combat_target_label(target_id) or "?"
-                    attacks.append(f"{live_state_player_label(obj.get('controllerSeatId'))}: {name} -> {target}")
-                if obj.get("blockState") == "BlockState_Blocking":
-                    for attacker_id in (obj.get("blockInfo") or {}).get("attackerIds") or []:
-                        attacker = disambiguated_object_label(attacker_id, objects, card_label)
-                        blocks.append(f"{live_state_player_label(obj.get('controllerSeatId'))}: {name} -> {attacker}")
-            if attacks or blocks:
-                lines.append(
-                    f"COMBAT attacks={{{'; '.join(attacks) or '-'}}} blocks={{{'; '.join(blocks) or '-'}}}"
-                )
-
-        # arena-coach: label each stack entry with its controller and whether it is a spell
-        # or an ability, so the coach can follow what the opponent casts.
-        if missed_update_turns:
-            turns = ", ".join(str(turn) for turn in sorted(set(missed_update_turns)))
-            lines.append(
-                f"MISSED {{Arena left a large update out of its log on turn {turns}, so some cards' moves "
-                "(deaths, mills, exiles) may be missing: trust the zone counts, and ask her if the board looks wrong}"
-            )
-
-        # arena-coach: the opponent's cards the local player has seen that are still hidden
-        # (a tutored or revealed card in their hand), and a choice between cards waiting on
-        # the local player, so the coach can read both cards' text.
-        for seat in turn_state_seat_order():
-            if seat == known_local_seat:
-                continue
-            seen = [
-                card_label_for_snapshot(instance_id)
-                for zone in zones.values()
-                if zone.get("type") == "ZoneType_Revealed" and zone.get("ownerSeatId") == seat
-                for instance_id in zone.get("objectInstanceIds") or []
-            ]
-            seen = [name for name in seen if name not in {"unknown card", "a face-down card"}]
-            if seen:
-                lines.append(f"{live_state_player_label(seat)} revealed={{{live_state_names(seen)}}}")
-        if pending_card_choice:
-            options = [card_label_for_snapshot(i) for i in pending_card_choice["ids"]]
-            low, high = pending_card_choice["min"], pending_card_choice["max"]
-            count = str(high) if low == high else f"{low}-{high}"
-            lines.append(
-                f"CHOICE source={{{pending_card_choice['source']}}} choose={count} "
-                f"options={{{'; '.join(options)}}}"
-            )
-
-        stack = []
-        for zone in zones.values():
-            if zone.get("type") != "ZoneType_Stack":
-                continue
-            for instance_id in zone.get("objectInstanceIds") or []:
-                obj = objects.get(instance_id, {})
-                is_ability = obj.get("type") == "GameObjectType_Ability"
-                name = card_label_for_snapshot(instance_id)
-                if is_ability:
-                    name = name.removesuffix(" ability")
-                who = live_state_player_label(obj.get("controllerSeatId")) if obj.get("controllerSeatId") else "?"
-                stack.append(f"{who} {'ability' if is_ability else 'spell'}: {name}")
+        stack = zone_names("ZoneType_Stack")
         if stack:
-            lines.append(f"STACK {{{'; '.join(stack)}}}")
+            lines.append(f"STACK {{{live_state_names(stack)}}}")
         if active_effects:
             effects = sorted(effect["text"] for effect in active_effects.values())
             lines.append(f"EFFECTS {{{'; '.join(effects)}}}")
@@ -6291,15 +6237,192 @@ def extract_game_plays(
         lines.append("END_STATE")
         return tuple(lines)
 
+    def note_queue_and_deck(root):
+        """arena-coach: remember each match's queue and the deck Arena last connected with."""
+        room_config = (
+            (root.get("matchGameRoomStateChangedEvent") or {}).get("gameRoomInfo") or {}
+        ).get("gameRoomConfig") or {}
+        room_event_ids = [p.get("eventId") for p in room_config.get("reservedPlayers") or [] if p.get("eventId")]
+        if room_config.get("matchId") and room_event_ids:
+            event_ids_by_match[room_config["matchId"]] = room_event_ids[0]
+        for msg in root.get("greToClientEvent", {}).get("greToClientMessages", []):
+            deck_cards = ((msg.get("connectResp") or {}).get("deckMessage") or {}).get("deckCards")
+            if deck_cards:
+                latest_connect_deck[:] = deck_cards
+
+    def build_live_state_json():
+        """arena-coach: the live snapshot as structured data, for the coach to read."""
+        if current_match is None:
+            return None
+
+        def side(seat):
+            if seat is None:
+                return None
+            if known_local_seat is not None and seat in (1, 2):
+                return "me" if seat == known_local_seat else "opponent"
+            return f"seat{seat}"
+
+        def card_ref(instance_id):
+            obj = objects.get(instance_id, {})
+            hidden = is_hidden_arena_object(obj) or not (obj.get("grpId") or obj.get("objectSourceGrpId"))
+            return {
+                "id": instance_id,
+                "grpId": None if hidden else (obj.get("grpId") or obj.get("objectSourceGrpId")),
+                "name": card_label_for_snapshot(instance_id),
+            }
+
+        def zone_ids(zone_type, seat):
+            ids = []
+            for zone in zones.values():
+                if zone.get("type") != zone_type:
+                    continue
+                zone_owner_id = zone.get("ownerSeatId")
+                if zone_owner_id is not None and zone_owner_id != seat:
+                    continue
+                for instance_id in zone.get("objectInstanceIds") or []:
+                    if zone_owner_id is None and object_owner(instance_id) != seat:
+                        continue
+                    ids.append(instance_id)
+            return ids
+
+        attached_to = {}
+        for ann in persistent_annotations.values():
+            if "AnnotationType_Attachment" in set(ann.get("type") or []):
+                for target_id in ann.get("affectedIds") or []:
+                    attached_to[ann.get("affectorId")] = target_id
+
+        battlefield_zone_ids = zone_ids_by_type("ZoneType_Battlefield")
+        battlefield = []
+        for instance_id, obj in sorted(objects.items()):
+            if obj.get("zoneId") not in battlefield_zone_ids:
+                continue
+            if obj.get("type") not in {"GameObjectType_Card", "GameObjectType_Token"}:
+                continue
+            target = None
+            if obj.get("attackState") == "AttackState_Attacking":
+                target_id = (obj.get("attackInfo") or {}).get("targetId")
+                target = {"player": side(target_id)} if target_id in (1, 2) else {"id": target_id}
+            blocking = []
+            if obj.get("blockState") == "BlockState_Blocking":
+                blocking = list((obj.get("blockInfo") or {}).get("attackerIds") or [])
+            counters = {
+                (counter_type_names.get(counter_type) or str(counter_type)): amount
+                for counter_type, amount in object_counters[instance_id].items()
+                if amount
+            }
+            battlefield.append({
+                **card_ref(instance_id),
+                "controller": side(obj.get("controllerSeatId") or obj.get("ownerSeatId")),
+                "owner": side(obj.get("ownerSeatId")),
+                "token": obj.get("type") == "GameObjectType_Token",
+                "types": [t.removeprefix("CardType_") for t in obj.get("cardTypes") or []],
+                "subtypes": [t.removeprefix("SubType_") for t in obj.get("subtypes") or []],
+                "tapped": bool(obj.get("isTapped")),
+                "summoningSick": bool(obj.get("hasSummoningSickness")),
+                "power": arena_value_int(obj.get("power")),
+                "toughness": arena_value_int(obj.get("toughness")),
+                "loyalty": arena_value_int(obj.get("loyalty")),
+                "keywords": engine_keyword_summary(obj.get("uniqueAbilities") or [], keyword_value_names),
+                "counters": counters,
+                "attachedTo": attached_to.get(instance_id),
+                "attacking": target,
+                "blocking": blocking,
+                "label": board_permanent_label(obj),
+            })
+
+        stack = []
+        for zone in zones.values():
+            if zone.get("type") != "ZoneType_Stack":
+                continue
+            for instance_id in zone.get("objectInstanceIds") or []:
+                obj = objects.get(instance_id, {})
+                is_ability = obj.get("type") == "GameObjectType_Ability"
+                entry = card_ref(instance_id)
+                if is_ability:
+                    entry["name"] = entry["name"].removesuffix(" ability")
+                stack.append({
+                    **entry,
+                    "controller": side(obj.get("controllerSeatId")),
+                    "kind": "ability" if is_ability else "spell",
+                    "sourceId": obj.get("parentId") if is_ability else None,
+                })
+
+        sides = {}
+        for seat in turn_state_seat_order():
+            player = players.get(seat, {})
+            hand_ids = zone_ids("ZoneType_Hand", seat)
+            sides[side(seat) or f"seat{seat}"] = {
+                "life": player.get("lifeTotal"),
+                "handCount": len(hand_ids),
+                "hand": [card_ref(i) for i in hand_ids],
+                "library": library_count(seat),
+                "graveyard": [card_ref(i) for i in zone_ids("ZoneType_Graveyard", seat)],
+                "exile": [card_ref(i) for i in zone_ids("ZoneType_Exile", seat)],
+                "command": [card_ref(i) for i in zone_ids("ZoneType_Command", seat)],
+                # Revealed copies Arena keeps of hidden cards the local player has seen.
+                "revealed": [
+                    ref for ref in (card_ref(i) for i in zone_ids("ZoneType_Revealed", seat))
+                    if ref["name"] not in {"unknown card", "a face-down card"}
+                ] if seat != known_local_seat else [],
+                "availableMana": available_mana_line(seat),
+            }
+
+        phase = current_phase_section or phase_section_label(current_turn_info) or "setup"
+        result = None
+        if current_game_result is not None:
+            winning_team = current_game_result.get("winningTeamId")
+            winner = None
+            for seat, player in players.items():
+                if player.get("teamId") == winning_team:
+                    winner = side(seat)
+            result = {"winner": winner, "reason": current_game_result.get("reason")}
+        return {
+            "version": 1,
+            "matchId": current_match,
+            "game": current_match_number,
+            "gameNumber": current_game_number,
+            "eventId": event_ids_by_match.get(current_match),
+            "deck": latest_connect_deck,
+            "turn": current_turn if current_turn is not None else 0,
+            "phase": re.sub(r"[^a-z0-9]+", "_", phase.lower()).strip("_"),
+            "active": side(current_turn_info.get("activePlayer")),
+            "priority": side(current_turn_info.get("decisionPlayer")),
+            "players": sides,
+            "battlefield": battlefield,
+            "stack": stack,
+            "missedUpdateTurns": sorted(set(missed_update_turns)),
+            "choice": {
+                "source": pending_card_choice["source"],
+                "min": pending_card_choice["min"],
+                "max": pending_card_choice["max"],
+                "options": [card_ref(i) for i in pending_card_choice["ids"]],
+            } if pending_card_choice else None,
+            "result": result,
+        }
+
     def print_live_state_snapshot(force=False):
         """Print one changed state block after the initial live catch-up."""
         nonlocal last_live_state_snapshot
         if not live_state_only or not live_state_caught_up:
             return
         snapshot = build_live_state_snapshot()
+        structured = build_live_state_json() if live_state_json_path is not None else None
+        if structured is not None:
+            # arena-coach: the result can arrive without changing the text snapshot.
+            snapshot = (*snapshot, json.dumps(structured.get("result"), sort_keys=True))
         if not snapshot or (not force and snapshot == last_live_state_snapshot):
             return
-        rendered = "\n".join(snapshot) + "\n"
+        if structured is not None:
+            destination = live_state_json_path.expanduser()
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            temporary = destination.with_name(f".{destination.name}.tmp")
+            temporary.write_text(json.dumps(structured, indent=1) + "\n", encoding="utf-8")
+            temporary.replace(destination)
+            if live_state_path is None:
+                last_live_state_snapshot = snapshot
+                return
+        text_lines = snapshot[:-1] if structured is not None else snapshot
+        rendered = "\n".join(text_lines) + "\n"
         if live_state_path is not None:
             destination = live_state_path.expanduser()
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -7973,6 +8096,7 @@ def extract_game_plays(
                     live_start, live_game_number = find_last_game_start(
                         player_log,
                         player_names_by_match,
+                        note_queue_and_deck,
                     )
                     f.seek(live_start)
                     read_bytes = live_start
@@ -7985,6 +8109,11 @@ def extract_game_plays(
                             if live_state_only and not live_state_caught_up:
                                 live_state_caught_up = True
                                 print_live_state_snapshot(force=True)
+                            if log_path.exists() and log_path.stat().st_size < read_bytes:
+                                # arena-coach: Arena truncates Player.log when it relaunches. Exit
+                                # with a code of our own so the coach can start the parser again.
+                                print(f"{log_path} was truncated; restart to follow the new log", file=sys.stderr)
+                                sys.exit(LOG_TRUNCATED_EXIT_CODE)
                             time.sleep(0.25)
                             continue
                         break
@@ -8007,6 +8136,7 @@ def extract_game_plays(
                     room_match_id, room_player_names = match_room_player_names(root)
                     if room_match_id and room_player_names:
                         player_names_by_match[room_match_id] = room_player_names
+                    note_queue_and_deck(root)
 
                     for msg in root.get("greToClientEvent", {}).get("greToClientMessages", []):
                         gsm = msg.get("gameStateMessage")
@@ -8055,6 +8185,15 @@ def extract_game_plays(
                         current_actions = gsm.get("actions") or []
                         remember_cast_mana_actions()
                         update_state(gsm)
+                        game_info = gsm.get("gameInfo") or {}
+                        game_marker = (current_match, game_info.get("gameNumber"))
+                        if game_info.get("gameNumber") is not None and game_marker != current_game_marker:
+                            current_game_marker = game_marker
+                            current_game_number = game_info.get("gameNumber")
+                            current_game_result = None
+                        for result in game_info.get("results") or []:
+                            if result.get("scope") == "MatchScope_Game":
+                                current_game_result = result
                         if known_local_seat is None:
                             known_local_seat = infer_local_seat()
 
@@ -8612,6 +8751,12 @@ No pip install step is required; this script only uses Python's standard library
         ),
     )
     parser.add_argument(
+        "--live-state-json",
+        type=Path,
+        metavar="PATH",
+        help="arena-coach: follow the current game and keep PATH updated with the newest state as JSON",
+    )
+    parser.add_argument(
         "--colour",
         "--color",
         dest="colour",
@@ -8664,7 +8809,7 @@ No pip install step is required; this script only uses Python's standard library
             parser.error("--range values must be 1 or greater")
         if range_start > range_end:
             parser.error("--range X Y requires X to be less than or equal to Y")
-    live_state_mode = args.live_state or args.live_state_file is not None
+    live_state_mode = args.live_state or args.live_state_file is not None or args.live_state_json is not None
     if args.live and args.live_state_file is not None:
         parser.error("--live cannot be combined with --live-state-file")
     live_mode = args.live or live_state_mode
@@ -8771,6 +8916,7 @@ No pip install step is required; this script only uses Python's standard library
         live=live_mode,
         live_state_only=live_state_mode,
         live_state_path=args.live_state_file,
+        live_state_json_path=args.live_state_json,
         enum_value_names=enum_value_names,
         keyword_value_names=keyword_value_names,
         card_metadata=card_metadata,

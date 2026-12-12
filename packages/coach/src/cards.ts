@@ -59,12 +59,14 @@ function describe(card: ArenaCard): string {
 export class CardReference {
   private readonly byName = new Map<string, string>();
   private readonly nameByGrp = new Map<number, string>();
+  private readonly costByName = new Map<string, string>();
 
   constructor(cards: ArenaCard[] = []) {
     for (const card of cards) {
       if (!card.name) continue;
       this.nameByGrp.set(card.grpId, card.name);
       if (!this.byName.has(card.name)) this.byName.set(card.name, describe(card));
+      if (card.manaCost && !this.costByName.has(card.name)) this.costByName.set(card.name, card.manaCost);
     }
   }
 
@@ -78,6 +80,15 @@ export class CardReference {
 
   get size(): number {
     return this.nameByGrp.size;
+  }
+
+  /** Arena's compact mana cost ('o1oW'), if the card has one. */
+  costOf(name: string): string | undefined {
+    return this.costByName.get(name);
+  }
+
+  nameOf(grpId: number): string | undefined {
+    return this.nameByGrp.get(grpId);
   }
 
   /** The card's cost, size and rules text as linesFor shows it. */

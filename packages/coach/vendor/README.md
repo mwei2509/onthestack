@@ -9,38 +9,33 @@ It follows Arena's Player.log, rebuilds the game state, and writes text transcri
 compact `--live-state-file` snapshots. The coach runs it as a child process, and
 `../python/card_metadata.py` imports its card-database loader (ADR 0166).
 
-Eight changes from upstream:
+Changes from upstream, each marked with an `arena-coach:` comment:
 
 - The first line, `from __future__ import annotations`, so it runs on the Python 3.9 that
   ships with macOS.
 - `player_log_paths_for_reading` sorts Arena's older logs (the dated `UTC_Log - …` copies and
   `Player-prev.log`) oldest-modified first, before `Player.log`. Upstream reads the dated
   copies first, but the copy of the current session is newer than `Player-prev.log`, so the
-  previous session's games came out as the latest. Marked with an `arena-coach:` comment.
+  previous session's games came out as the latest.
 - `update_state` forgets a card's remembered zone when Arena sends that card's own state.
   Upstream kept reapplying the zone from the card's last ZoneTransfer, so when a card died or
-  was exiled, its old id (which Arena re-sends in Limbo) went back onto the battlefield and
-  the board showed it there and in the graveyard. Marked with an `arena-coach:` comment.
-- `build_live_state_snapshot` adds a `COMBAT` line during combat: each attacker and its
-  target (a player or a planeswalker), and each blocker and what it blocks. The board only
-  shows tapped and untapped, so a vigilant attacker looked like it had stayed home. Marked
-  with an `arena-coach:` comment.
-- The live snapshot's `STACK` line labels each entry with its controller and whether it's a
-  spell or an ability (`STACK {OPP spell: …; ME ability: …}`), so the coach can follow what
-  the opponent casts. Marked with an `arena-coach:` comment.
+  was exiled, its old id (which Arena re-sends in Limbo) went back onto the battlefield.
 - `update_state` trusts a zone's member list when a message includes one, moving any card the
   list leaves out to the zone that lists it. Arena leaves large updates (a sweep, a big mill)
   out of Player.log and writes `[Message summarized …]` instead, so those moves only show up
-  as cards missing from a later zone list. Marked with an `arena-coach:` comment.
-- The main loop notes each `[Message summarized …]` line, and the live snapshot gets a
-  `MISSED {…}` line for the rest of the game saying on which turns Arena left an update out.
-  Marked with an `arena-coach:` comment.
-- The live snapshot gets an `OPP revealed={…}` line for the opponent's cards Arena keeps
-  revealed copies of (a card they tutored into their hand), and a `CHOICE source={…}
-  choose=N options={…}` line while a `SelectNReq` between cards waits on the player, cleared
-  by her answer (ADR 0167). Marked with `arena-coach:` comments.
+  as cards missing from a later zone list. The main loop notes each such line.
+- `--live-state-json PATH` keeps PATH updated with the current game as JSON
+  (`build_live_state_json`, ADR 0168): both players' zones, every permanent with its state,
+  the stack with each entry's controller, attackers' targets, blockers, the queue, the deck
+  Arena connected with, a choice between cards waiting on the player, the opponent's revealed
+  cards (ADR 0167), turns Arena left out of the log, and the game's result. Screen names are
+  left out. `find_last_game_start` passes skipped lines back so the queue and deck survive the
+  live catch-up, and the main loop remembers the queue, deck, result and pending choice.
+- In live mode, the parser exits with code 75 when Arena truncates Player.log on relaunch, so
+  the coach can start it again on the new log.
 
 To update, copy a newer `mtga_extract_games.py` over this one, make these changes again
 (unless upstream has fixed them), update the commit above, and run the tests with the
 fixtures downloaded (`pnpm --filter @onthestack/coach fixtures`). `src/log-order.test.ts`
-covers the second change and `src/board.test.ts` the third to eighth.
+covers the log order, `src/board.test.ts` the zone fixes and the JSON snapshot, and
+`src/extractor.test.ts` the JSON against a saved game.
