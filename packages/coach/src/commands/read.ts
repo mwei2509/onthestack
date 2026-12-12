@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { Command } from 'commander';
 import { CardReference } from '../cards.js';
+import { boardFacts } from '../facts.js';
 import { dataDir, liveStateFile } from '../paths.js';
 import { latestDeck, readTail } from '../policy.js';
 import { cardNames, decisionPoint, parse } from '../state.js';
-import { pastPractice, transcript } from '../transcript.js';
+import { pastPractice, playOrDraw, transcript } from '../transcript.js';
 import { resolvePaths, withPathOptions, type PathOptions } from './options.js';
 
 export const stateCommand = withPathOptions(new Command('state'))
@@ -17,6 +18,7 @@ export const stateCommand = withPathOptions(new Command('state'))
     const kind = decisionPoint(snap);
     const cards = await CardReference.load(carddb);
     console.log(`<current_state>\n${snap.text}\n</current_state>`);
+    console.log(`<facts>\n${boardFacts(snap, cards).join('\n')}\n</facts>`);
     console.log(`Decision point: ${kind ? `${kind} (turn ${snap.turn})` : 'none'}`);
     const reference = cards.linesFor(cardNames(snap.text));
     if (reference) console.log(`<card_reference>\n${reference}\n</card_reference>`);
@@ -39,6 +41,8 @@ export const transcriptCommand = withPathOptions(new Command('transcript'))
     const { log, carddb } = resolvePaths(options);
     const [text, cards] = await Promise.all([transcript(log, carddb, Number(options.game)), CardReference.load(carddb)]);
     console.log(`<transcript>\n${text.trim()}\n</transcript>`);
+    const order = playOrDraw(text);
+    if (order) console.log(`She was on the ${order}.`);
     const reference = cards.linesFor(cards.namesIn(text));
     if (reference) console.log(`<card_reference>\n${reference}\n</card_reference>`);
   });

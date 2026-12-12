@@ -1000,6 +1000,9 @@ def player_log_paths_for_reading(player_log: Path, live: bool = False) -> list[P
         paths.extend(arena_archive_log_paths(player_log))
         if previous_log.exists():
             paths.append(previous_log)
+        # arena-coach: read older sessions first. Arena's dated copy of the current session
+        # can be newer than Player-prev.log, so a fixed order put old games last.
+        paths.sort(key=lambda path: path.stat().st_mtime)
     paths.append(player_log)
 
     unique_paths = []
@@ -4161,6 +4164,9 @@ def extract_game_plays(
     last_game_state_id = None
     current_game_has_commanders = False
     known_local_seat = None
+    missed_update_turns = []
+    # arena-coach: a choice between cards Arena is waiting for the local player to make.
+    pending_card_choice = {}
     current_match_number = 0
     current_turn_info = {}
     current_actions = []
@@ -4571,6 +4577,8 @@ def extract_game_plays(
 
         finalize_current_match()
         current_match = match_id
+        missed_update_turns.clear()
+        pending_card_choice.clear()
         skipping_duplicate_match = False
         seen_match_ids.add(match_id)
         current_match_number += 1
@@ -6201,9 +6209,78 @@ def extract_game_plays(
             if resource_cards:
                 lines.append(f"{label} resources={{{'; '.join(resource_cards)}}}")
 
-        stack = zone_names("ZoneType_Stack")
+        # arena-coach: who is attacking what, and who blocks whom. The board alone only
+        # shows tapped and untapped, so a vigilant attacker looks like it stayed home.
+        if current_turn_info.get("phase") == "Phase_Combat":
+            attacks = []
+            blocks = []
+            for iid, obj in sorted(objects.items()):
+                if not is_battlefield_zone(obj.get("zoneId")):
+                    continue
+                name = disambiguated_object_label(iid, objects, card_label)
+                if obj.get("attackState") == "AttackState_Attacking":
+                    target_id = (obj.get("attackInfo") or {}).get("targetId")
+                    if target_id in (1, 2):
+                        target = live_state_player_label(target_id)
+                    else:
+                        target = confident_combat_target_label(target_id) or "?"
+                    attacks.append(f"{live_state_player_label(obj.get('controllerSeatId'))}: {name} -> {target}")
+                if obj.get("blockState") == "BlockState_Blocking":
+                    for attacker_id in (obj.get("blockInfo") or {}).get("attackerIds") or []:
+                        attacker = disambiguated_object_label(attacker_id, objects, card_label)
+                        blocks.append(f"{live_state_player_label(obj.get('controllerSeatId'))}: {name} -> {attacker}")
+            if attacks or blocks:
+                lines.append(
+                    f"COMBAT attacks={{{'; '.join(attacks) or '-'}}} blocks={{{'; '.join(blocks) or '-'}}}"
+                )
+
+        # arena-coach: label each stack entry with its controller and whether it is a spell
+        # or an ability, so the coach can follow what the opponent casts.
+        if missed_update_turns:
+            turns = ", ".join(str(turn) for turn in sorted(set(missed_update_turns)))
+            lines.append(
+                f"MISSED {{Arena left a large update out of its log on turn {turns}, so some cards' moves "
+                "(deaths, mills, exiles) may be missing: trust the zone counts, and ask her if the board looks wrong}"
+            )
+
+        # arena-coach: the opponent's cards the local player has seen that are still hidden
+        # (a tutored or revealed card in their hand), and a choice between cards waiting on
+        # the local player, so the coach can read both cards' text.
+        for seat in turn_state_seat_order():
+            if seat == known_local_seat:
+                continue
+            seen = [
+                card_label_for_snapshot(instance_id)
+                for zone in zones.values()
+                if zone.get("type") == "ZoneType_Revealed" and zone.get("ownerSeatId") == seat
+                for instance_id in zone.get("objectInstanceIds") or []
+            ]
+            seen = [name for name in seen if name not in {"unknown card", "a face-down card"}]
+            if seen:
+                lines.append(f"{live_state_player_label(seat)} revealed={{{live_state_names(seen)}}}")
+        if pending_card_choice:
+            options = [card_label_for_snapshot(i) for i in pending_card_choice["ids"]]
+            low, high = pending_card_choice["min"], pending_card_choice["max"]
+            count = str(high) if low == high else f"{low}-{high}"
+            lines.append(
+                f"CHOICE source={{{pending_card_choice['source']}}} choose={count} "
+                f"options={{{'; '.join(options)}}}"
+            )
+
+        stack = []
+        for zone in zones.values():
+            if zone.get("type") != "ZoneType_Stack":
+                continue
+            for instance_id in zone.get("objectInstanceIds") or []:
+                obj = objects.get(instance_id, {})
+                is_ability = obj.get("type") == "GameObjectType_Ability"
+                name = card_label_for_snapshot(instance_id)
+                if is_ability:
+                    name = name.removesuffix(" ability")
+                who = live_state_player_label(obj.get("controllerSeatId")) if obj.get("controllerSeatId") else "?"
+                stack.append(f"{who} {'ability' if is_ability else 'spell'}: {name}")
         if stack:
-            lines.append(f"STACK {{{live_state_names(stack)}}}")
+            lines.append(f"STACK {{{'; '.join(stack)}}}")
         if active_effects:
             effects = sorted(effect["text"] for effect in active_effects.values())
             lines.append(f"EFFECTS {{{'; '.join(effects)}}}")
@@ -6896,6 +6973,29 @@ def extract_game_plays(
             )
         )
 
+    def note_card_choice_request(msg):
+        """arena-coach: remember a choice between cards that waits on the local player."""
+        if not msg.get("type", "").endswith("Req"):
+            return
+        if known_local_seat not in (msg.get("systemSeatIds") or []):
+            return
+        pending_card_choice.clear()
+        if msg.get("type") != "GREMessageType_SelectNReq":
+            return
+        select_req = msg.get("selectNReq") or {}
+        ids = [value for value in select_req.get("ids") or [] if isinstance(value, int)]
+        if select_req.get("idType") != "IdType_InstanceId" or len(ids) < 2:
+            return
+        if any(objects.get(i, {}).get("type") != "GameObjectType_Card" for i in ids):
+            return
+        source_id = select_req.get("sourceId")
+        pending_card_choice.update(
+            ids=ids,
+            min=select_req.get("minSel", 1),
+            max=select_req.get("maxSel", 1),
+            source=card_label_for_snapshot(source_id) if source_id else "unknown card",
+        )
+
     def note_keyword_select_request(msg):
         """Remember Arena keyword prompts so later SelectNResp ids can be decoded."""
         if msg.get("type") != "GREMessageType_SelectNReq":
@@ -7448,6 +7548,11 @@ def extract_game_plays(
         for obj in gsm.get("gameObjects", []):
             if obj.get("instanceId") is not None:
                 objects[obj["instanceId"]] = obj
+                # arena-coach: Arena's own object state is newer than a zone remembered
+                # from an earlier ZoneTransfer. Without this, a destroyed card's old id,
+                # re-sent in Limbo, was put back on the battlefield. Zone moves in this
+                # same message are still applied after, by reconcile_zone_transfer_objects.
+                annotation_object_zones.pop(obj["instanceId"], None)
                 record_object_history(
                     obj["instanceId"],
                     "object",
@@ -7467,6 +7572,24 @@ def extract_game_plays(
                 label = object_label_from_object(obj)
                 if label:
                     remembered_object_labels[obj["instanceId"]] = label
+
+        # arena-coach: a zone sent with its member list is authoritative. Arena leaves
+        # large updates (a sweep, a big mill) out of Player.log, so the moves in them are
+        # only visible as cards missing from a later zone list.
+        for zone in gsm.get("zones", []):
+            zone_id = zone.get("zoneId")
+            if zone_id is None or "objectInstanceIds" not in zone:
+                continue
+            members = set(zone.get("objectInstanceIds") or [])
+            for instance_id, obj in objects.items():
+                if obj.get("zoneId") != zone_id or instance_id in members:
+                    continue
+                elsewhere = next(
+                    (zid for zid, z in zones.items() if instance_id in (z.get("objectInstanceIds") or [])),
+                    None,
+                )
+                obj["zoneId"] = elsewhere
+                annotation_object_zones.pop(instance_id, None)
 
         # Diff messages can report a move only as a ZoneTransfer annotation.
         # Reconcile it before emitting a turn snapshot so departed permanents
@@ -7871,6 +7994,9 @@ def extract_game_plays(
 
                     line = raw_line.decode("utf-8", errors="ignore")
                     line = line.strip()
+                    if line.startswith("[Message summarized") and current_match is not None:
+                        # arena-coach: Arena left a large update out of the log.
+                        missed_update_turns.append(current_turn if current_turn is not None else 0)
                     if not line.startswith("{"):
                         continue
 
@@ -7895,6 +8021,7 @@ def extract_game_plays(
                                 remember_cast_mana_actions()
                             if not skipping_duplicate_match:
                                 note_keyword_select_request(msg)
+                                note_card_choice_request(msg)
                             continue
 
                         match_id = gsm.get("gameInfo", {}).get("matchID")
@@ -7980,6 +8107,9 @@ def extract_game_plays(
                         emit_match_results(gsm)
 
                     if not root.get("greToClientEvent"):
+                        if str((root.get("payload") or {}).get("type", "")).endswith("Resp"):
+                            # arena-coach: the local player answered, so no choice is waiting.
+                            pending_card_choice.clear()
                         emit_keyword_select_response(root)
                         mark_postgame_payload(root)
                     print_live_state_snapshot()

@@ -3,7 +3,7 @@ const STATE_RE =
 const OPP_LABEL_RE = /OPP\(([^)]*)\)/g;
 const LIFE_RE = /^(ME|OPP) life=(\S+) hand=(\d+)/;
 
-export type DecisionKind = 'mulligan' | 'main_phase' | 'blocks' | 'respond';
+export type DecisionKind = 'mulligan' | 'main_phase' | 'blocks' | 'respond' | 'choice';
 
 export interface Snapshot {
   text: string;
@@ -15,6 +15,8 @@ export interface Snapshot {
   myHand: number;
   life: Record<string, string>;
   stack: string;
+  /** A choice between cards waiting on her, from the parser's CHOICE line. */
+  choice: string;
 }
 
 export function sanitize(text: string): string {
@@ -42,6 +44,7 @@ export function parse(raw: string): Snapshot | null {
     myHand: 0,
     life: {},
     stack: '',
+    choice: '',
   };
   for (const line of lines.slice(1)) {
     const life = LIFE_RE.exec(line);
@@ -51,6 +54,8 @@ export function parse(raw: string): Snapshot | null {
       if (who === 'ME') snap.myHand = Number(hand);
     } else if (line.startsWith('STACK ')) {
       snap.stack = line.slice('STACK '.length);
+    } else if (line.startsWith('CHOICE ')) {
+      snap.choice = line.slice('CHOICE '.length);
     }
   }
   return snap;
@@ -59,6 +64,8 @@ export function parse(raw: string): Snapshot | null {
 export function decisionPoint(snap: Snapshot): DecisionKind | null {
   const myPriority = snap.priority === 'ME';
   const myTurn = snap.active === 'ME';
+  // Arena waits for her pick whoever holds priority, often mid-way through the opponent's spell.
+  if (snap.choice) return 'choice';
   if (snap.turn === 0 && snap.myHand >= 1) return 'mulligan';
   if (!myPriority) return null;
   if (snap.stack && !myTurn) return 'respond';
@@ -68,7 +75,8 @@ export function decisionPoint(snap: Snapshot): DecisionKind | null {
 }
 
 export function decisionKey(snap: Snapshot, kind: DecisionKind): string {
-  return JSON.stringify([snap.game, snap.turn, kind, kind === 'respond' ? snap.stack : '']);
+  const detail = kind === 'respond' ? snap.stack : kind === 'choice' ? snap.choice : '';
+  return JSON.stringify([snap.game, snap.turn, kind, detail]);
 }
 
 /** Splits '{2x Foo; Bar (1/1; deathtouch)}' into ['Foo', 'Bar'], ignoring ';' inside brackets. */
@@ -100,11 +108,18 @@ export function splitNames(braced: string): string[] {
   return names;
 }
 
+const WHO_PREFIX_RE = /^(?:ME|OPP|\?)(?: spell| ability)?: /;
+const PLAYERS = new Set(['ME', 'OPP', '?']);
+
 export function cardNames(text: string): string[] {
   const seen: string[] = [];
   for (const [braced] of text.matchAll(/\{[^{}]*\}/g)) {
-    for (const name of splitNames(braced)) {
-      if (!name.includes('=') && !seen.includes(name)) seen.push(name);
+    // Stack and COMBAT entries read 'OPP spell: Name' and 'OPP: Attacker -> Target'.
+    for (const entry of splitNames(braced)) {
+      for (const part of entry.replace(WHO_PREFIX_RE, '').split(' -> ')) {
+        const name = part.trim();
+        if (name && !name.includes('=') && !PLAYERS.has(name) && !seen.includes(name)) seen.push(name);
+      }
     }
   }
   return seen;

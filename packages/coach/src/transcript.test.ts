@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FIXTURES } from './paths.js';
-import { pastPractice, saveReview, transcript } from './transcript.js';
+import { pastPractice, playOrDraw, saveReview, transcript } from './transcript.js';
 
 let home: string;
 beforeEach(() => {
@@ -20,6 +20,14 @@ describe('pastPractice', () => {
     writeFileSync(join(home, 'practice.md'), ['- a', 'noise', '- b', '- c'].join('\n'));
     expect(pastPractice(home, 2)).toEqual(['b', 'c']);
     expect(pastPractice(join(home, 'missing'))).toEqual([]);
+  });
+});
+
+describe('playOrDraw', () => {
+  it('reads who took turn 1', () => {
+    expect(playOrDraw('===== GAME 1 =====\n=== Turn 1: Me ===\n=== Turn 2: Opponent ===')).toBe('play');
+    expect(playOrDraw('=== Turn 1: Opponent ===\n=== Turn 2: Me ===')).toBe('draw');
+    expect(playOrDraw('no turns')).toBeNull();
   });
 });
 

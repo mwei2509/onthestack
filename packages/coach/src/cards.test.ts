@@ -50,13 +50,52 @@ describe('CardReference', () => {
       },
     ]);
     expect(cleric.linesFor(['Starscape Cleric'])).toBe(
-      "- Starscape Cleric: {1}{B} | Offspring {2}{B} Flying Starscape Cleric can't block. {T}: Add {B}.",
+      "- Starscape Cleric: {1}{B} | Offspring {2}{B} Flying Starscape Cleric can't block. {T}: Add {B}. " +
+        '(Offspring: you may pay the offspring cost in addition as you cast it. If you do, when it enters, create a 1/1 token copy of it.)',
+    );
+  });
+
+  it('explains keywords Arena prints bare, and drops formatting tags', () => {
+    const haliya = new CardReference([
+      {
+        grpId: 8,
+        name: 'Haliya, Guided by Light',
+        manaCost: 'o2oW',
+        power: '3',
+        toughness: '3',
+        abilityTexts: ['<i>Infusion</i><nobr> —</nobr> You gain 1 life.', 'Warp {oW}'],
+      },
+    ]);
+    expect(haliya.linesFor(['Haliya, Guided by Light'])).toBe(
+      '- Haliya, Guided by Light: {2}{W} | 3/3 | Infusion — You gain 1 life. Warp {W} ' +
+        '(Warp: you may cast this card from your hand for its warp cost. If you do, exile it at the beginning of the next end step; later, you may cast it from exile, but not on the turn it was exiled.)',
     );
   });
 
   it('counts a deck by name across printings', () => {
     expect(cards.decklist([1, 3, 2, 99])).toBe(
       '- 2x Savannah Lions: {W} | 2/1\n- 1x Lightning Bolt: {R} | Lightning Bolt deals 3 damage to any target.\n- 1x Unknown card 99',
+    );
+  });
+
+  it("reads a planeswalker's starting loyalty and each ability's loyalty cost", async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'coach-cards-'));
+    const db = join(dir, 'walker.mtga');
+    const script = [
+      'import sqlite3, sys',
+      'con = sqlite3.connect(sys.argv[1])',
+      'con.execute("CREATE TABLE Cards (GrpId INT, TitleId INT, Types TEXT, AbilityIds TEXT, OldSchoolManaText TEXT, Power TEXT, Toughness TEXT)")',
+      'con.execute("CREATE TABLE Abilities (Id INT, TextId INT, LoyaltyCost TEXT)")',
+      'con.execute("CREATE TABLE Localizations_enUS (LocId INT, Loc TEXT, Formatted INT)")',
+      'con.execute("INSERT INTO Cards VALUES (1, 10, \'8\', \'100:1,101:2,102:3\', \'o1oW\', \'\', \'2\')")',
+      'con.executemany("INSERT INTO Abilities VALUES (?,?,?)", [(100, 11, None), (101, 12, "0"), (102, 13, "-4")])',
+      'con.executemany("INSERT INTO Localizations_enUS VALUES (?,?,1)", [(10, "Ajani Resolute"), (11, "Whenever you gain life, put a loyalty counter on CARDNAME."), (12, "You gain 1 life."), (13, "Create a 2/2 Cat.")])',
+      'con.commit()',
+    ].join('\n');
+    execFileSync(pythonCommand(), ['-I', '-c', script, db]);
+    const loaded = await CardReference.load(db);
+    expect(loaded.linesFor(['Ajani Resolute'])).toBe(
+      '- Ajani Resolute: {1}{W} | Loyalty 2 | Whenever you gain life, put a loyalty counter on Ajani Resolute. 0: You gain 1 life. -4: Create a 2/2 Cat.',
     );
   });
 
