@@ -33,7 +33,7 @@ On the maintainer's machine `stx` is a shell function from a personal CLI kept o
 
 ## Non-negotiable principles
 
-These come from the proposal as amended by `docs/adr/`, and override reasoning from first principles:
+These come from the proposal as amended by `docs/adr/`, and override reasoning from first principles. They cover the table companion; the arena coach in `packages/coach` is a separate personal tool for MTG Arena that coaches on purpose, and stays apart from the companion (ADR 0164):
 
 1. **The AI translates and the code decides.** An LLM only turns the TurnTranscript into a schema-validated InterpretedTimeline of GameActions, and card Oracle text into a validated Translation. All rules logic and every calculation (damage, deaths, triggers) lives in a deterministic engine. No game logic in prompts.
 2. **Never guess.** Unmodeled cards and ambiguous input become a PlayerQuestion or PlayerTask for the players ("check this card", "which zombie?"), never an assumption.
