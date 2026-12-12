@@ -1,4 +1,5 @@
 import { Command } from 'commander';
+import { cardsCommand } from './commands/cards.js';
 import { checkCommand } from './commands/check.js';
 import { deckCommand, practiceCommand, stateCommand, transcriptCommand } from './commands/read.js';
 import { replayCommand } from './commands/replay.js';
@@ -19,6 +20,7 @@ program.addCommand(practiceCommand);
 program.addCommand(saveReviewCommand);
 program.addCommand(sayCommand);
 program.addCommand(replayCommand);
+program.addCommand(cardsCommand);
 program.addCommand(checkCommand);
 
 program.parseAsync(process.argv).catch((err: unknown) => {

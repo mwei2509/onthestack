@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { Command } from 'commander';
 import { CardReference } from '../cards.js';
 import { decisionPoint } from '../decisions.js';
-import { readGame } from '../game.js';
+import { readGame, withOracleIds } from '../game.js';
 import { dataDir, liveGameFile } from '../paths.js';
 import { latestDeck, readTail } from '../policy.js';
 import { pastPractice, playOrDraw, transcript } from '../transcript.js';
@@ -15,12 +15,13 @@ export const stateCommand = withPathOptions(new Command('state'))
   .action(async (options: PathOptions & { json?: boolean }) => {
     const game = readGame(liveGameFile());
     if (!game) throw new Error('No game yet. Start `watch` and play a game.');
+    const { carddb } = resolvePaths(options);
+    const cards = await CardReference.load(carddb);
     if (options.json) {
-      console.log(JSON.stringify(game, null, 1));
+      console.log(JSON.stringify(withOracleIds(game, (grpId) => cards.oracleIdOf(grpId)), null, 1));
       return;
     }
-    const { carddb } = resolvePaths(options);
-    console.log(describeGame(game, await CardReference.load(carddb)));
+    console.log(describeGame(game, cards));
     const kind = decisionPoint(game);
     console.log(`Decision point: ${kind ? `${kind} (turn ${game.turn})` : 'none'}`);
   });

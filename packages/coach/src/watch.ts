@@ -10,6 +10,7 @@ import { OpponentTracker } from './opponent.js';
 import { EXTRACTOR, ensureDataDir, latestEventFile, liveGameFile } from './paths.js';
 import { readTail, tipsAllowed } from './policy.js';
 import { spawnPython } from './python.js';
+import { refreshScryfallCache, scryfallCacheIsFresh } from './scryfall.js';
 import { namesInGame, renderGame } from './render.js';
 
 /** The vendored parser exits with this when Arena truncates Player.log on relaunch. */
@@ -24,6 +25,8 @@ export interface WatchOptions {
   findCarddb?: () => string | null;
   /** Stop after this many games end. */
   maxGames?: number;
+  /** Download Scryfall's card data when the cache is missing or over a week old (ADR 0170). */
+  refreshScryfall?: boolean;
   signal?: AbortSignal;
 }
 
@@ -49,7 +52,7 @@ export function describeGame(game: GameState, cards: CardReference): string {
 export async function runWatch(
   playerLog: string,
   carddb: string,
-  { emit: print = (line) => console.log(line), debounceMs = 1000, pollMs = 250, gameOverDelayMs = 3000, findCarddb, maxGames, signal }: WatchOptions = {},
+  { emit: print = (line) => console.log(line), debounceMs = 1000, pollMs = 250, gameOverDelayMs = 3000, findCarddb, maxGames, refreshScryfall = false, signal }: WatchOptions = {},
 ): Promise<void> {
   const dataDir = ensureDataDir();
   const gameFile = liveGameFile();
@@ -83,6 +86,14 @@ export async function runWatch(
   };
   let parser = startParser(carddb);
   let cards = await CardReference.load(carddb);
+  if (refreshScryfall && !scryfallCacheIsFresh()) {
+    // Scryfall's text, type lines and reminders arrive with the next event once downloaded.
+    refreshScryfallCache()
+      .then(async () => {
+        cards = await CardReference.load(carddb);
+      })
+      .catch((err: unknown) => process.stderr.write(`Couldn't refresh Scryfall's card data: ${String(err)}\n`));
+  }
 
   let lastMtime = 0;
   let lastText = '';

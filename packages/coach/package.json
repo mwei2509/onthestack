@@ -13,6 +13,7 @@
     "fixtures": "sh scripts/fetch-fixtures.sh"
   },
   "dependencies": {
+    "@onthestack/cards": "workspace:^",
     "commander": "^12.1.0"
   },
   "devDependencies": {

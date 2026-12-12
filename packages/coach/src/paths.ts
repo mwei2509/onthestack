@@ -38,6 +38,11 @@ export function latestEventFile(): string {
   return join(dataDir(), 'latest_event.txt');
 }
 
+/** Scryfall's Arena printings, trimmed (ADR 0170). */
+export function scryfallCacheFile(): string {
+  return join(dataDir(), 'scryfall-cards.json');
+}
+
 export function defaultPlayerLog(): string {
   if (process.env.LOG) return expandHome(process.env.LOG);
   return process.platform === 'win32' ? WIN_PLAYER_LOG : MAC_PLAYER_LOG;

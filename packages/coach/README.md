@@ -14,8 +14,9 @@ review after every game.
   cards you've seen stay known while they're in their hand.
 - **Talk back** in the chat ("shouldn't I wait for offspring?"). It's one conversation, so
   the coach remembers what it told you, and after a game you can talk the review over.
-- **Card text from Arena's own card database** for your deck and every card in play, so the
-  coach doesn't guess at new or digital-only cards.
+- **Card text from Arena's own card database** for your deck and every card in play, with
+  Scryfall's type lines and reminder text added (ADR 0170), so the coach doesn't guess at new
+  or digital-only cards or keywords.
 - **Postgame reviews** saved as Markdown in `~/.arena-coach/reviews/`. Each game's practice
   focus goes into `~/.arena-coach/practice.md`, so later reviews can spot repeats or progress.
 
@@ -63,6 +64,7 @@ The skill drives these commands, which also work by hand (`stx coach <command>`,
 | `save-review [--game n]` | Saves a review read from stdin |
 | `say [--if-current N] <text>` | Reads text aloud without waiting, cutting off anything still being read; with `--if-current`, only if `watch` hasn't printed a newer event than N |
 | `replay <log> --out <file>` | Writes a saved log into a fake Player.log at game speed |
+| `cards [--refresh]` | The cached Scryfall card data (type lines, reminder text) joined to Arena's cards; `watch` refreshes it weekly |
 | `check` | Whether Arena's log, card database and Python are found |
 
 ### Try it without playing

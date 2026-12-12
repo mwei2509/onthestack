@@ -1,5 +1,7 @@
+import { reminderTexts, type ArenaCardData } from '@onthestack/cards';
 import { CARD_METADATA_SCRIPT, EXTRACTOR } from './paths.js';
 import { runPython } from './python.js';
+import { readScryfallCache } from './scryfall.js';
 
 export interface ArenaCard {
   grpId: number;
@@ -30,27 +32,21 @@ function rulesText(text: string, name: string): string {
     .replace(/CARDNAME/g, name);
 }
 
-// Arena's card database has no reminder text, so recent mechanics would be explained from
-// the model's memory. Evergreen keywords (flying, ward, lifelink...) are left to the model.
-const KEYWORD_REMINDERS: [RegExp, string][] = [
-  [/\bWarp \{/, 'Warp: you may cast this card from your hand for its warp cost. If you do, exile it at the beginning of the next end step; later, you may cast it from exile, but not on the turn it was exiled.'],
-  [/\bOffspring \{/, 'Offspring: you may pay the offspring cost in addition as you cast it. If you do, when it enters, create a 1/1 token copy of it.'],
-  [/\bStation\b/, 'Station: tap another untapped creature you control to put charge counters on this equal to that creature\'s power. Station only as a sorcery.'],
-  [/\bPlot \{/, 'Plot: you may pay the plot cost and exile this card from your hand. Cast it as a sorcery on a later turn without paying its mana cost. Plot only as a sorcery.'],
-  [/\bSaddle \d/, 'Saddle N: tap other untapped creatures you control with total power N or more; this Mount is saddled until end of turn. Saddle only as a sorcery.'],
-  [/\bForage\b/, 'Forage: exile three cards from your graveyard or sacrifice a Food.'],
-  [/\bBargain\b/, 'Bargain: you may sacrifice an artifact, enchantment or token as you cast this spell.'],
-  [/\bDisguise \{/, 'Disguise: you may cast this card face down for {3} as a 2/2 creature with ward {2}, and turn it face up any time for its disguise cost.'],
-];
-
-function describe(card: ArenaCard): string {
+/**
+ * Arena's text is the card as Arena plays it, including rebalanced digital cards. Scryfall adds
+ * what Arena's database lacks: the type line, and reminder text for keywords Arena prints bare,
+ * such as "Warp {W}" (ADR 0170).
+ */
+function describe(card: ArenaCard, scryfall?: ArenaCardData): string {
   const bits: string[] = [];
   if (card.manaCost) bits.push(manaSymbols(card.manaCost));
+  if (scryfall?.type_line) bits.push(scryfall.type_line);
   if (card.power && card.toughness) bits.push(`${card.power}/${card.toughness}`);
   if (card.loyalty) bits.push(`Loyalty ${card.loyalty}`);
   let text = card.abilityTexts.map((t) => rulesText(t, card.name)).join(' ');
-  const reminders = KEYWORD_REMINDERS.filter(([pattern]) => pattern.test(text)).map(([, reminder]) => `(${reminder})`);
-  if (reminders.length) text = [text, ...reminders].join(' ');
+  if (!text && scryfall?.oracle_text) text = scryfall.oracle_text.replace(/\n/g, ' ');
+  const reminders = scryfall ? reminderTexts(scryfall).filter((r) => !text.includes(r)) : [];
+  if (reminders.length) text = [text, ...reminders.map((r) => `(${r})`)].join(' ');
   if (text) bits.push(text);
   return bits.join(' | ');
 }
@@ -60,22 +56,31 @@ export class CardReference {
   private readonly byName = new Map<string, string>();
   private readonly nameByGrp = new Map<number, string>();
   private readonly costByName = new Map<string, string>();
+  private readonly oracleIdByGrp = new Map<number, string>();
+  private readonly withScryfall = new Set<string>();
 
-  constructor(cards: ArenaCard[] = []) {
+  constructor(cards: ArenaCard[] = [], scryfall: ArenaCardData[] = []) {
+    const scryfallByGrp = new Map(scryfall.map((c) => [c.arena_id, c]));
     for (const card of cards) {
       if (!card.name) continue;
       this.nameByGrp.set(card.grpId, card.name);
-      if (!this.byName.has(card.name)) this.byName.set(card.name, describe(card));
+      const extra = scryfallByGrp.get(card.grpId);
+      if (extra?.oracle_id) this.oracleIdByGrp.set(card.grpId, extra.oracle_id);
+      if (!this.byName.has(card.name) || (extra && !this.withScryfall.has(card.name))) {
+        this.byName.set(card.name, describe(card, extra));
+        if (extra) this.withScryfall.add(card.name);
+      }
       if (card.manaCost && !this.costByName.has(card.name)) this.costByName.set(card.name, card.manaCost);
     }
   }
 
-  static async load(carddb: string): Promise<CardReference> {
+  /** Arena's card database, joined with Scryfall's cached Arena printings when there are any. */
+  static async load(carddb: string, scryfall = readScryfallCache()?.cards ?? []): Promise<CardReference> {
     const result = await runPython([CARD_METADATA_SCRIPT, EXTRACTOR, carddb]);
     if (result.code !== 0) {
       throw new Error(`Couldn't read Arena's card database:\n${result.stderr.slice(-2000)}`);
     }
-    return new CardReference(JSON.parse(result.stdout) as ArenaCard[]);
+    return new CardReference(JSON.parse(result.stdout) as ArenaCard[], scryfall);
   }
 
   get size(): number {
@@ -85,6 +90,11 @@ export class CardReference {
   /** Arena's compact mana cost ('o1oW'), if the card has one. */
   costOf(name: string): string | undefined {
     return this.costByName.get(name);
+  }
+
+  /** Scryfall's Oracle ID for an Arena card, the key the companion uses (ADR 0170). */
+  oracleIdOf(grpId: number): string | undefined {
+    return this.oracleIdByGrp.get(grpId);
   }
 
   nameOf(grpId: number): string | undefined {

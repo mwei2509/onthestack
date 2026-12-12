@@ -1,13 +1,19 @@
 import { existsSync, readFileSync } from 'node:fs';
 
-/** The vendored parser's --live-state-json snapshot (ADR 0166). */
+/**
+ * The vendored parser's --live-state-json snapshot (ADR 0168). It describes a game of Magic
+ * rather than of Arena (ADR 0170): Arena's ids and queue are optional, and players are
+ * keyed by side, with room for more seats.
+ */
 export type Side = 'me' | 'opponent';
 
 export interface CardRef {
   id: number;
-  /** null when the card is face down to the player. */
+  /** Arena's card id; null when the card is face down to the player. */
   grpId: number | null;
   name: string;
+  /** Scryfall's Oracle ID, added by the coach when its card cache knows the card (ADR 0170). */
+  oracleId?: string;
 }
 
 export interface Permanent extends CardRef {
@@ -88,3 +94,25 @@ export function gameKey(game: GameState): string {
 export const isCreature = (p: Permanent) => p.types.includes('Creature');
 export const isLand = (p: Permanent) => p.types.includes('Land');
 export const permanentsOf = (game: GameState, side: Side) => game.battlefield.filter((p) => p.controller === side);
+
+/**
+ * The snapshot with each card's Scryfall Oracle ID where it's known, the key the companion
+ * uses for cards (ADR 0170). Arena's ids stay alongside.
+ */
+export function withOracleIds(game: GameState, oracleIdOf: (grpId: number) => string | undefined): GameState {
+  const tag = <T extends CardRef>(card: T): T & { oracleId?: string } => {
+    const oracleId = card.grpId === null ? undefined : oracleIdOf(card.grpId);
+    return oracleId ? { ...card, oracleId } : card;
+  };
+  const players: GameState['players'] = {};
+  for (const [side, p] of Object.entries(game.players) as [Side, PlayerState][]) {
+    players[side] = { ...p, hand: p.hand.map(tag), graveyard: p.graveyard.map(tag), exile: p.exile.map(tag), command: p.command.map(tag), revealed: p.revealed.map(tag) };
+  }
+  return {
+    ...game,
+    players,
+    battlefield: game.battlefield.map(tag),
+    stack: game.stack.map(tag),
+    choice: game.choice ? { ...game.choice, options: game.choice.options.map(tag) } : null,
+  };
+}

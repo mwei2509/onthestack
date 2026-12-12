@@ -12,6 +12,7 @@ export const watchCommand = withPathOptions(new Command('watch'))
     process.once('SIGTERM', () => controller.abort());
     await runWatch(log, carddb, {
       findCarddb: options.carddb ? undefined : defaultCarddb,
+      refreshScryfall: true,
       signal: controller.signal,
     });
   });

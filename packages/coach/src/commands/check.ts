@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { Command } from 'commander';
 import { latestEventId, readTail, tipsAllowed } from '../policy.js';
 import { pythonCommand, runPython } from '../python.js';
+import { scryfallStatus } from './cards.js';
 import { resolvePaths, withPathOptions, type PathOptions } from './options.js';
 
 export const checkCommand = withPathOptions(new Command('check'))
@@ -22,4 +23,5 @@ export const checkCommand = withPathOptions(new Command('check'))
     const python = await runPython(['--version']).catch(() => null);
     const version = python ? (python.stdout || python.stderr).trim() : 'NOT FOUND';
     console.log(`Python:         ${pythonCommand()} (${version}; set ARENA_COACH_PYTHON to use another)`);
+    console.log(`Scryfall cards: ${scryfallStatus()}`);
   });
