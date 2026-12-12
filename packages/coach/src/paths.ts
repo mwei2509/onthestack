@@ -43,6 +43,11 @@ export function scryfallCacheFile(): string {
   return join(dataDir(), 'scryfall-cards.json');
 }
 
+/** Every event the current `watch` printed, one JSON object per line, for the MCP server. */
+export function eventLogFile(): string {
+  return join(dataDir(), 'events.jsonl');
+}
+
 export function defaultPlayerLog(): string {
   if (process.env.LOG) return expandHome(process.env.LOG);
   return process.platform === 'win32' ? WIN_PLAYER_LOG : MAC_PLAYER_LOG;

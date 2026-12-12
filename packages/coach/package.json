@@ -13,8 +13,10 @@
     "fixtures": "sh scripts/fetch-fixtures.sh"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@onthestack/cards": "workspace:^",
-    "commander": "^12.1.0"
+    "commander": "^12.1.0",
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/node": "^20.14.9",

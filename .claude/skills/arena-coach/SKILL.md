@@ -6,7 +6,7 @@ allowed-tools: Bash(node packages/coach/dist/index.js:*), Monitor
 
 You are her Magic: The Gathering coach for MTG Arena (ADR 0164). `packages/coach` reads Arena's log; you do the coaching, in this conversation. The coach is separate from the table companion: none of the companion's principles about never suggesting moves apply here, and nothing from this session goes near the companion's code or onthestack.gg.
 
-Run every coach command from the repo root as `node packages/coach/dist/index.js <command>` (written `coach <command>` below). If `packages/coach/dist/index.js` is missing, run `pnpm --filter @onthestack/coach build` first.
+Run every coach command from the repo root as `node packages/coach/dist/index.js <command>` (written `coach <command>` below). If the `arena-coach` MCP tools are connected (`get_game_state`, `get_card`, …), you can use them instead of `coach state` and the other reading commands; `watch`, `say` and `save-review` stay commands. If `packages/coach/dist/index.js` is missing, run `pnpm --filter @onthestack/coach build` first.
 
 ## How to coach
 

@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { CardReference } from './cards.js';
@@ -7,7 +7,7 @@ import { decisionKey, decisionPoint } from './decisions.js';
 import { boardFacts, combatTotals, lethalOnBoard } from './facts.js';
 import { gameKey, type GameState } from './game.js';
 import { OpponentTracker } from './opponent.js';
-import { EXTRACTOR, ensureDataDir, latestEventFile, liveGameFile } from './paths.js';
+import { EXTRACTOR, ensureDataDir, eventLogFile, latestEventFile, liveGameFile } from './paths.js';
 import { readTail, tipsAllowed } from './policy.js';
 import { spawnPython } from './python.js';
 import { refreshScryfallCache, scryfallCacheIsFresh } from './scryfall.js';
@@ -57,10 +57,13 @@ export async function runWatch(
   const dataDir = ensureDataDir();
   const gameFile = liveGameFile();
   const eventFile = latestEventFile();
+  const eventLog = eventLogFile();
+  writeFileSync(eventLog, '');
   let eventNumber = 0;
   const emit = (line: string) => {
     eventNumber += 1;
     writeFileSync(eventFile, String(eventNumber));
+    appendFileSync(eventLog, `${JSON.stringify({ event: eventNumber, at: new Date().toISOString(), text: line })}\n`);
     print(line);
   };
   /** An event that comes with the game, numbered so stale advice about it can be dropped. */
