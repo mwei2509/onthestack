@@ -2,6 +2,8 @@
 
 Status: Accepted (decided with Melissa, 2026-12-10, in the session porting arena-coach to TypeScript)
 
+Amended by ADR 0170: the coach and the companion share card data through `packages/cards`.
+
 The repo gets a second product, the arena coach: a personal tool that watches Melissa's MTG Arena games through Arena's own log and coaches her. It gives short live tips during games, answers questions and challenges about them, and writes a review after each game. Its whole job is strategy, which the table companion never does.
 
 Principle 4 ("Players decide, the app tallies… The Rules assistant refuses strategy") and the rest of the non-negotiable principles cover the table companion: `packages/engine`, `packages/interpreter`, `packages/server` and `packages/web`. They don't cover the arena coach, under these limits:

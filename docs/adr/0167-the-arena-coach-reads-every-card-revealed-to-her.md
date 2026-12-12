@@ -2,6 +2,8 @@
 
 Status: Accepted (decided with Melissa, 2026-12-11, in the arena-coach session after her game against Extrapolate the Impossible)
 
+Amended by ADR 0168: choices and revealed cards reach the coach as fields of the JSON snapshot, not text lines.
+
 The arena coach (ADRs 0164–0166) gets the rules text of every card that becomes visible to her, not only cards on the board and the stack:
 
 - **A choice between cards waits on her:** when Arena asks her to pick among cards (the two cards an opponent's Extrapolate the Impossible reveals, a choice made while a spell resolves), the live snapshot gets a `CHOICE source={…} choose=N options={…}` line and `watch` prints `decision turn N: choice` with the board and every option's rules text. The coach calls the pick and gives the reason, reading each option's full text rather than going by cost alone. The decision is printed whoever holds priority, because Arena often asks while the opponent's spell resolves. Choices between abilities (ordering triggers) aren't included.
