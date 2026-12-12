@@ -33,6 +33,11 @@ export function liveGameFile(): string {
   return join(dataDir(), 'live_game.json');
 }
 
+/** The number of the newest event `watch` printed, so stale advice can be dropped (ADR 0169). */
+export function latestEventFile(): string {
+  return join(dataDir(), 'latest_event.txt');
+}
+
 export function defaultPlayerLog(): string {
   if (process.env.LOG) return expandHome(process.env.LOG);
   return process.platform === 'win32' ? WIN_PLAYER_LOG : MAC_PLAYER_LOG;

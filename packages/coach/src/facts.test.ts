@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CardReference } from './cards.js';
-import { boardFacts, canPay, landColors, parseCost } from './facts.js';
+import { boardFacts, canPay, combatTotals, landColors, lethalOnBoard, parseCost } from './facts.js';
 import { cards, game, land, permanent, player } from './game-fixture.js';
 
 const reference = new CardReference([
@@ -60,5 +60,23 @@ describe('boardFacts', () => {
       'Their creatures: 5 power (0 flying) against your 4 life: lethal next turn if none of it is blocked.',
       'Power attacking each target: 3 at Ajani Resolute; 2 at you.',
     ]);
+  });
+});
+
+describe('lethalOnBoard', () => {
+  it("says when either side's creatures are enough if nothing is blocked", () => {
+    const board = (myLife: number, theirLife: number) =>
+      lethalOnBoard(
+        combatTotals(
+          game({
+            players: { me: player({ life: myLife }), opponent: player({ life: theirLife }) },
+            battlefield: [permanent('Haliya, Guided by Light', 'me', { power: 3 }), permanent('Bloodghast', 'opponent', { power: 2, tapped: true })],
+          }),
+          reference,
+        ),
+      );
+    expect(board(20, 3)).toEqual({ mine: true, theirs: false });
+    expect(board(2, 20)).toEqual({ mine: false, theirs: true });
+    expect(board(20, 20)).toEqual({ mine: false, theirs: false });
   });
 });
