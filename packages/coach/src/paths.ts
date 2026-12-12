@@ -28,6 +28,11 @@ export function ensureDataDir(): string {
   return dir;
 }
 
+/** The current game's snapshot, kept up to date by `watch`. */
+export function liveStateFile(): string {
+  return join(dataDir(), 'live_state.txt');
+}
+
 export function defaultPlayerLog(): string {
   if (process.env.LOG) return expandHome(process.env.LOG);
   return process.platform === 'win32' ? WIN_PLAYER_LOG : MAC_PLAYER_LOG;
