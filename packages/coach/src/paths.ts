@@ -28,9 +28,9 @@ export function ensureDataDir(): string {
   return dir;
 }
 
-/** The current game's snapshot, kept up to date by `watch`. */
-export function liveStateFile(): string {
-  return join(dataDir(), 'live_state.txt');
+/** The current game as JSON, kept up to date by `watch` through the vendored parser. */
+export function liveGameFile(): string {
+  return join(dataDir(), 'live_game.json');
 }
 
 export function defaultPlayerLog(): string {

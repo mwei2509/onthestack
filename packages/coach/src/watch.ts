@@ -1,69 +1,19 @@
 import type { ChildProcess } from 'node:child_process';
-import { closeSync, existsSync, openSync, readFileSync, readSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { CardReference } from './cards.js';
+import { decisionKey, decisionPoint } from './decisions.js';
 import { boardFacts } from './facts.js';
+import { gameKey, type GameState } from './game.js';
 import { OpponentTracker } from './opponent.js';
-import { EXTRACTOR, ensureDataDir, liveStateFile } from './paths.js';
-import { latestDeck, latestEventId, readTail, tipsAllowed } from './policy.js';
+import { EXTRACTOR, ensureDataDir, liveGameFile } from './paths.js';
+import { readTail, tipsAllowed } from './policy.js';
 import { spawnPython } from './python.js';
-import { cardNames, decisionKey, decisionPoint, parse, type Snapshot } from './state.js';
+import { namesInGame, renderGame } from './render.js';
 
-const GAME_COMPLETE = 'MatchState_GameComplete';
-
-/** Follows Player.log for the queue, the player's deck and finished games. */
-export class LogWatcher {
-  eventId: string | null = null;
-  deck: number[] | null = null;
-  gamesCompleted = 0;
-  /** A game was under way in the log when watching started. */
-  readonly inGameAtStart: boolean = false;
-  /** Times Arena truncated the log, which it does when it relaunches. */
-  restarts = 0;
-  /** The log has grown since watching started. */
-  grown = false;
-  private offset = 0;
-  private carry = '';
-
-  constructor(private readonly path: string) {
-    if (existsSync(path)) {
-      const tail = readTail(path);
-      this.eventId = latestEventId(tail);
-      this.deck = latestDeck(tail);
-      this.inGameAtStart = tail.lastIndexOf('greToClientEvent') > tail.lastIndexOf(GAME_COMPLETE);
-      this.offset = statSync(path).size;
-    }
-  }
-
-  poll(): void {
-    if (!existsSync(this.path)) return;
-    const size = statSync(this.path).size;
-    if (size < this.offset) {
-      // Arena truncates the log when it restarts.
-      this.offset = 0;
-      this.carry = '';
-      this.restarts += 1;
-    }
-    if (size === this.offset) return;
-    this.grown = true;
-    const buffer = Buffer.alloc(size - this.offset);
-    const fd = openSync(this.path, 'r');
-    try {
-      readSync(fd, buffer, 0, buffer.length, this.offset);
-    } finally {
-      closeSync(fd);
-    }
-    this.offset = size;
-    const data = this.carry + buffer.toString('utf8');
-    const cut = data.lastIndexOf('\n') + 1;
-    const complete = data.slice(0, cut);
-    this.carry = data.slice(cut);
-    this.eventId = latestEventId(complete) ?? this.eventId;
-    this.deck = latestDeck(complete) ?? this.deck;
-    this.gamesCompleted += complete.split('\n').filter((line) => line.includes(GAME_COMPLETE)).length;
-  }
-}
+/** The vendored parser exits with this when Arena truncates Player.log on relaunch. */
+const LOG_TRUNCATED = 75;
 
 export interface WatchOptions {
   emit?: (line: string) => void;
@@ -77,173 +27,145 @@ export interface WatchOptions {
   signal?: AbortSignal;
 }
 
+/** The game, its facts and its cards' rules text, as one event body. */
+export function describeGame(game: GameState, cards: CardReference): string {
+  const reference = cards.linesFor(namesInGame(game));
+  const parts = [`<game>\n${renderGame(game, cards)}\n</game>`, `<facts>\n${boardFacts(game, cards).join('\n')}\n</facts>`];
+  if (reference) parts.push(`<card_reference>\n${reference}\n</card_reference>`);
+  return parts.join('\n');
+}
+
 /**
- * Follows Arena's log and prints one line per event the coach acts on: the queue, a game
- * starting, a decision point, a card the opponent played, the opponent's end step and a game
- * ending. All but the queue and game lines are followed by the board and its cards' rules
- * text, so the coach can speak without asking for them. Decision points are never printed in prize
- * events (ADR 0164), so live tips stay out of them whatever the coach is told.
+ * Follows the vendored parser's JSON snapshot of the current game and prints one event per
+ * thing the coach acts on: the queue, a game starting, a decision point, a card the opponent
+ * plays, the opponent's end step and a game ending. Everything but the queue and game lines
+ * comes with the game, so the coach can speak without asking for it. Nothing is printed for a
+ * prize event's decisions or plays (ADR 0164), whatever the coach is told.
  */
 export async function runWatch(
   playerLog: string,
   carddb: string,
-  {
-    emit = (line) => console.log(line),
-    debounceMs = 1000,
-    pollMs = 250,
-    gameOverDelayMs = 3000,
-    findCarddb,
-    maxGames,
-    signal,
-  }: WatchOptions = {},
+  { emit = (line) => console.log(line), debounceMs = 1000, pollMs = 250, gameOverDelayMs = 3000, findCarddb, maxGames, signal }: WatchOptions = {},
 ): Promise<void> {
   const dataDir = ensureDataDir();
-  const stateFile = liveStateFile();
-  rmSync(stateFile, { force: true });
+  const gameFile = liveGameFile();
   if (!existsSync(playerLog)) emit(`waiting for ${playerLog} (is Arena running with Detailed Logs on?)`);
   while (!existsSync(playerLog)) await sleep(2000, undefined, { signal });
 
-  const watcher = new LogWatcher(playerLog);
-  let extractorErr = '';
-  const startExtractor = (cards: string): ChildProcess => {
-    rmSync(stateFile, { force: true });
-    extractorErr = '';
-    const child = spawnPython([
-      EXTRACTOR,
-      '--no-progress',
-      '--live-state-file',
-      stateFile,
-      '--archive-db',
-      join(dataDir, 'games.sqlite3'),
-      playerLog,
-      cards,
-    ]);
+  // A game under way when watching starts is reported as in progress, with no catch-up tip.
+  const tail = readTail(playerLog);
+  const inGameAtStart = tail.lastIndexOf('greToClientEvent') > tail.lastIndexOf('MatchState_GameComplete');
+
+  let parserErr = '';
+  const startParser = (cardsFile: string): ChildProcess => {
+    rmSync(gameFile, { force: true });
+    parserErr = '';
+    const child = spawnPython([EXTRACTOR, '--no-progress', '--live-state-json', gameFile, '--archive-db', join(dataDir, 'games.sqlite3'), playerLog, cardsFile]);
     child.stderr?.on('data', (chunk: Buffer) => {
-      extractorErr = (extractorErr + chunk.toString('utf8')).slice(-4000);
+      parserErr = (parserErr + chunk.toString('utf8')).slice(-4000);
     });
     return child;
   };
-  let extractor = startExtractor(carddb);
+  let parser = startParser(carddb);
   let cards = await CardReference.load(carddb);
-  let restarts = watcher.restarts;
 
   let lastMtime = 0;
-  let current: Snapshot | null = null;
-  // The parser also writes a snapshot of the log's last game when that game finished in an
-  // earlier session. Such a snapshot is noted but not announced, and gets no decisions.
-  let currentIsStale = false;
-  // The parser rewrites the snapshot of a game after it ends; that isn't a new game. The
-  // snapshot's game number counts matches, so the next game of a best-of-three shares it and
-  // is told apart by its turn count starting again.
-  let finished: { game: string; turn: number } | null = null;
+  let lastText = '';
+  let game: GameState | null = null;
   let changedAt = 0;
-  // A game already under way gets no catch-up decision for the moment watching started.
-  let resuming = watcher.inGameAtStart;
-  let playing = watcher.inGameAtStart;
+  let firstRead = true;
+  let resuming = false;
+  let currentKey: string | null = null;
+  const finished = new Set<string>();
   const announced = new Set<string>();
-  let ended = watcher.gamesCompleted;
-  let gamesOver = 0;
-  let announcedEvent: string | null | undefined;
   const opponent = new OpponentTracker();
-  const endSteps = new Set<string>();
-  const withBoard = (headline: string, snap: Snapshot) => {
-    const reference = cards.linesFor(cardNames(snap.text));
-    const lines = [headline, `<current_state>\n${snap.text}\n</current_state>`, `<facts>\n${boardFacts(snap, cards).join('\n')}\n</facts>`];
-    if (reference) lines.push(`<card_reference>\n${reference}\n</card_reference>`);
-    return lines.join('\n');
-  };
+  let announcedEvent: string | null | undefined;
+  let gamesOver = 0;
 
   try {
     while (!signal?.aborted) {
-      if (extractor.exitCode !== null) {
-        emit(`error: the log reader stopped: ${extractorErr.trim().split('\n').at(-1) ?? 'no message'}`);
-        throw new Error(`The log reader stopped:\n${extractorErr.slice(-2000)}`);
-      }
-      watcher.poll();
-      if (watcher.restarts > restarts) {
-        // The parser only follows the file it opened, so start it again on the new log.
-        restarts = watcher.restarts;
-        extractor.kill();
+      if (parser.exitCode !== null) {
+        if (parser.exitCode !== LOG_TRUNCATED) {
+          emit(`error: the log reader stopped: ${parserErr.trim().split('\n').at(-1) ?? 'no message'}`);
+          throw new Error(`The log reader stopped:\n${parserErr.slice(-2000)}`);
+        }
         const found = findCarddb?.() ?? carddb;
         if (found !== carddb) cards = await CardReference.load(found);
         carddb = found;
-        extractor = startExtractor(carddb);
+        parser = startParser(carddb);
         lastMtime = 0;
-        current = null;
-        currentIsStale = false;
-        resuming = false;
-        playing = false;
-        announced.clear();
-        opponent.reset();
       }
 
-      const eventId = watcher.eventId;
-      const tips = tipsAllowed(eventId);
-      if (eventId !== announcedEvent) {
-        announcedEvent = eventId;
-        const off = eventId ? 'off (prize event)' : 'off until a queue is known';
-        emit(`queue ${eventId ?? 'unknown'}: live tips ${tips ? 'on' : off}`);
-      }
-
-      // Arena can log a game's end more than once (best-of-three logs do), so a game is only
-      // over once per game that was under way.
-      if (watcher.gamesCompleted > ended && !playing) ended = watcher.gamesCompleted;
-      if (watcher.gamesCompleted > ended) {
-        ended = watcher.gamesCompleted;
-        playing = false;
-        // Arena keeps writing the game's last messages for a moment after it ends.
-        await sleep(gameOverDelayMs, undefined, { signal });
-        emit('game over');
-        announced.clear();
-        opponent.reset();
-        if (current) finished = { game: current.game, turn: current.turn };
-        current = null;
-        gamesOver += 1;
-        if (maxGames && gamesOver >= maxGames) return;
-      }
-
-      const mtime = existsSync(stateFile) ? statSync(stateFile).mtimeMs : 0;
+      const mtime = existsSync(gameFile) ? statSync(gameFile).mtimeMs : 0;
       if (mtime && mtime !== lastMtime) {
         lastMtime = mtime;
-        const snap = parse(readFileSync(stateFile, 'utf8'));
-        const afterTheEnd = finished !== null && snap?.game === finished.game && snap.turn >= finished.turn;
-        if (snap && ((!resuming && !watcher.grown) || afterTheEnd)) {
-          current = snap;
-          currentIsStale = true;
-        } else if (snap && snap.text !== current?.text) {
-          if (!current || currentIsStale || snap.game !== current.game || snap.turn < current.turn) {
-            emit(resuming ? `game in progress (turn ${snap.turn})` : 'game started');
-            playing = true;
-            opponent.reset();
-          }
-          const played = opponent.update(snap);
-          if (tips && played.length && !resuming) {
-            const respond = snap.priority === 'ME' && snap.stack ? ' (you can respond)' : '';
-            emit(withBoard(`opponent played turn ${snap.turn}: ${played.join('; ')}${respond}`, snap));
-          }
-          const endKey = `${snap.game}/${snap.turn}`;
-          if (tips && snap.active === 'OPP' && snap.phase === 'end' && !endSteps.has(endKey) && !resuming) {
-            endSteps.add(endKey);
-            emit(withBoard(`opponent end step turn ${snap.turn}`, snap));
-          }
-          currentIsStale = false;
-          if (resuming) {
-            const kind = decisionPoint(snap);
-            if (kind) announced.add(decisionKey(snap, kind));
-            resuming = false;
-          }
-          current = snap;
+        const text = readFileSync(gameFile, 'utf8');
+        let next: GameState | null = null;
+        try {
+          next = JSON.parse(text) as GameState;
+        } catch {
+          next = null;
+        }
+        if (next && text !== lastText) {
+          lastText = text;
           changedAt = Date.now();
+          const key = gameKey(next);
+          const tips = tipsAllowed(next.eventId);
+          if (next.eventId !== announcedEvent) {
+            announcedEvent = next.eventId;
+            const off = next.eventId ? 'off (prize event)' : 'off until a queue is known';
+            emit(`queue ${next.eventId ?? 'unknown'}: live tips ${tips ? 'on' : off}`);
+          }
+          if (key !== currentKey) {
+            currentKey = key;
+            announced.clear();
+            opponent.reset();
+            if (next.result) {
+              // The log's last game had already ended when watching started.
+              finished.add(key);
+            } else {
+              const midGame = firstRead && inGameAtStart;
+              emit(midGame ? `game in progress (turn ${next.turn})` : 'game started');
+              resuming = midGame;
+            }
+          }
+          firstRead = false;
+          game = next;
+          if (!finished.has(key)) {
+            const played = opponent.update(next);
+            if (tips && played.length && !resuming) {
+              const respond = next.priority === 'me' && next.stack.length ? ' (you can respond)' : '';
+              emit(`opponent played turn ${next.turn}: ${played.join('; ')}${respond}\n${describeGame(next, cards)}`);
+            }
+            const endKey = `${key}/${next.turn}/end`;
+            if (tips && next.active === 'opponent' && next.phase === 'end' && !announced.has(endKey) && !resuming) {
+              announced.add(endKey);
+              emit(`opponent end step turn ${next.turn}\n${describeGame(next, cards)}`);
+            }
+            if (resuming) {
+              // No catch-up decision for the moment watching started.
+              const kind = decisionPoint(next);
+              if (kind) announced.add(decisionKey(next, kind));
+              resuming = false;
+            }
+            if (next.result) {
+              finished.add(key);
+              // Arena keeps writing the game's last messages for a moment after it ends.
+              await sleep(gameOverDelayMs, undefined, { signal });
+              emit('game over');
+              gamesOver += 1;
+              if (maxGames && gamesOver >= maxGames) return;
+            }
+          }
         }
       }
 
-      if (tips && current && !currentIsStale && Date.now() - changedAt >= debounceMs) {
-        const kind = decisionPoint(current);
-        const key = kind ? decisionKey(current, kind) : null;
-        // The opponent's spells are reported as they're played, so responding needs no event of its own.
-        if (kind && kind !== 'respond' && key && !announced.has(key)) {
+      if (game && currentKey && !finished.has(currentKey) && tipsAllowed(game.eventId) && Date.now() - changedAt >= debounceMs) {
+        const kind = decisionPoint(game);
+        const key = kind ? decisionKey(game, kind) : null;
+        if (kind && key && !announced.has(key)) {
           announced.add(key);
-          emit(withBoard(`decision turn ${current.turn}: ${kind}`, current));
+          emit(`decision turn ${game.turn}: ${kind}\n${describeGame(game, cards)}`);
         }
       }
       await sleep(pollMs, undefined, { signal });
@@ -251,6 +173,6 @@ export async function runWatch(
   } catch (err) {
     if (!signal?.aborted) throw err;
   } finally {
-    extractor.kill();
+    parser.kill();
   }
 }

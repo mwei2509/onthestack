@@ -1,10 +1,10 @@
-import { appendFileSync, copyFileSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FIXTURES } from './paths.js';
 import { replay } from './replay.js';
-import { LogWatcher, runWatch } from './watch.js';
+import { runWatch } from './watch.js';
 
 let home: string;
 beforeEach(() => {
@@ -14,34 +14,6 @@ beforeEach(() => {
 afterEach(() => {
   delete process.env.ARENA_COACH_HOME;
 });
-
-describe('LogWatcher', () => {
-  it('picks up the queue, deck and finished games as the log grows', () => {
-    const log = join(home, 'Player.log');
-    writeFileSync(log, '{"eventId": "Ladder"}\n');
-    const watcher = new LogWatcher(log);
-    expect(watcher.eventId).toBe('Ladder');
-    expect(watcher.inGameAtStart).toBe(false);
-
-    appendFileSync(log, '{"eventId": "Play"}\n{"deckMessage": { "deckCards": [1, 2]}}\nMatchState_GameCompl');
-    watcher.poll();
-    expect([watcher.eventId, watcher.deck, watcher.gamesCompleted]).toEqual(['Play', [1, 2], 0]);
-
-    appendFileSync(log, 'ete\n');
-    watcher.poll();
-    expect(watcher.gamesCompleted).toBe(1);
-  });
-
-  it('starts over when Arena truncates the log', () => {
-    const log = join(home, 'Player.log');
-    writeFileSync(log, `${'x'.repeat(100)}\n`);
-    const watcher = new LogWatcher(log);
-    writeFileSync(log, '{"eventId": "AIBotMatch"}\n');
-    watcher.poll();
-    expect(watcher.eventId).toBe('AIBotMatch');
-  });
-});
-
 
 const SAVED = join(FIXTURES, 'tabi-cat-room.log');
 const CARDDB = join(FIXTURES, 'stub.mtga');
@@ -53,15 +25,14 @@ describe.skipIf(!existsSync(SAVED))('runWatch on a replayed game (pnpm fixtures)
     const lines: string[] = [];
     setTimeout(() => void replay(SAVED, log, { secondsPerEvent: 0.05, pauseAfterGame: 4 }), 500);
     await runWatch(log, CARDDB, { emit: (line) => lines.push(line), debounceMs: 150, gameOverDelayMs: 500, maxGames: 1 });
-    expect(lines[0]).toBe('queue unknown: live tips off until a queue is known');
+    expect(lines[0]).toBe('queue Play: live tips on');
     expect(lines).toContain('game started');
-    expect(lines.some((l) => /^queue \S+: live tips on$/.test(l))).toBe(true);
     const decision = lines.find((l) => /^decision turn \d+: main_phase\n/.test(l));
-    expect(decision).toContain('<current_state>\nSTATE game=');
+    expect(decision).toContain('<game>\nTurn ');
     expect(decision).toContain('<facts>\nYour untapped mana: ');
     const played = lines.filter((l) => l.startsWith('opponent played turn '));
     expect(played.length).toBeGreaterThan(0);
-    expect(played[0]).toMatch(/^opponent played turn \d+: Card \d+.*\n<current_state>/);
+    expect(played[0]).toMatch(/^opponent played turn \d+: Card \d+.*\n<game>/);
     expect(lines.some((l) => /^decision turn \d+: respond/.test(l))).toBe(false);
     expect(lines.at(-1)).toBe('game over');
     expect(new Set(lines).size).toBe(lines.length);

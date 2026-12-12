@@ -1,35 +1,37 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { Command } from 'commander';
 import { CardReference } from '../cards.js';
-import { boardFacts } from '../facts.js';
-import { dataDir, liveStateFile } from '../paths.js';
+import { decisionPoint } from '../decisions.js';
+import { readGame } from '../game.js';
+import { dataDir, liveGameFile } from '../paths.js';
 import { latestDeck, readTail } from '../policy.js';
-import { cardNames, decisionPoint, parse } from '../state.js';
 import { pastPractice, playOrDraw, transcript } from '../transcript.js';
+import { describeGame } from '../watch.js';
 import { resolvePaths, withPathOptions, type PathOptions } from './options.js';
 
 export const stateCommand = withPathOptions(new Command('state'))
-  .description("Print the current game's state and its cards' rules text (needs `watch` running)")
-  .action(async (options: PathOptions) => {
+  .description("Print the current game, its facts and its cards' rules text (needs `watch` running)")
+  .option('--json', 'print the structured snapshot instead')
+  .action(async (options: PathOptions & { json?: boolean }) => {
+    const game = readGame(liveGameFile());
+    if (!game) throw new Error('No game yet. Start `watch` and play a game.');
+    if (options.json) {
+      console.log(JSON.stringify(game, null, 1));
+      return;
+    }
     const { carddb } = resolvePaths(options);
-    const file = liveStateFile();
-    const snap = existsSync(file) ? parse(readFileSync(file, 'utf8')) : null;
-    if (!snap) throw new Error('No game state yet. Start `watch` and play a game.');
-    const kind = decisionPoint(snap);
-    const cards = await CardReference.load(carddb);
-    console.log(`<current_state>\n${snap.text}\n</current_state>`);
-    console.log(`<facts>\n${boardFacts(snap, cards).join('\n')}\n</facts>`);
-    console.log(`Decision point: ${kind ? `${kind} (turn ${snap.turn})` : 'none'}`);
-    const reference = cards.linesFor(cardNames(snap.text));
-    if (reference) console.log(`<card_reference>\n${reference}\n</card_reference>`);
+    console.log(describeGame(game, await CardReference.load(carddb)));
+    const kind = decisionPoint(game);
+    console.log(`Decision point: ${kind ? `${kind} (turn ${game.turn})` : 'none'}`);
   });
 
 export const deckCommand = withPathOptions(new Command('deck'))
-  .description('Print the deck you last queued with, with each card\'s rules text')
+  .description("Print the deck of the game being watched (or the last one queued), with each card's rules text")
   .action(async (options: PathOptions) => {
     const { log, carddb } = resolvePaths(options);
-    const deck = existsSync(log) ? latestDeck(readTail(log)) : null;
-    if (!deck) throw new Error('No deck in the log yet. Queue up for a game first.');
+    const watched = readGame(liveGameFile())?.deck;
+    const deck = watched?.length ? watched : existsSync(log) ? latestDeck(readTail(log)) : null;
+    if (!deck?.length) throw new Error('No deck yet. Queue up for a game first.');
     const cards = await CardReference.load(carddb);
     console.log(`<decklist cards="${deck.length}">\n${cards.decklist(deck)}\n</decklist>`);
   });

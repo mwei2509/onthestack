@@ -56,7 +56,7 @@ The skill drives these commands, which also work by hand (`stx coach <command>`,
 | Command | What it prints |
 | --- | --- |
 | `watch` | One line per queue, game start and game end; outside prize events, also per decision point, card the opponent plays and opponent's end step, each with the board and its cards' rules text |
-| `state` | The current game's state and its cards' rules text, while `watch` runs |
+| `state [--json]` | The current game, its facts and its cards' rules text while `watch` runs; `--json` for the structured snapshot |
 | `deck` | The deck you last queued with, with rules text |
 | `transcript [--game n]` | A finished game turn by turn, with rules text |
 | `practice` | The practice focuses from your last few reviews |

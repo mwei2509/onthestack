@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { EXTRACTOR } from './paths.js';
 import { pythonCommand, spawnPython } from './python.js';
-import { parse } from './state.js';
+import type { GameState } from './game.js';
 
 // Small synthetic Arena logs, so these run in CI without the unlicensed fixtures.
 const SANCTIFIER = 93636;
@@ -84,32 +84,30 @@ function log(...states: string[]): string {
   return [room, ...states, ''].join('\n');
 }
 
-async function liveSnapshot(text: string): Promise<string> {
+async function liveSnapshot(text: string): Promise<GameState> {
   const dir = mkdtempSync(join(tmpdir(), 'coach-board-'));
   const logFile = join(dir, 'Player.log');
   const carddb = join(dir, 'stub.mtga');
-  const stateFile = join(dir, 'live_state.txt');
+  const gameFile = join(dir, 'live_game.json');
   writeFileSync(logFile, text);
   execFileSync(pythonCommand(), ['-I', join(EXTRACTOR, '../../python/make_stub_carddb.py'), carddb, logFile]);
-  const child = spawnPython([EXTRACTOR, '--no-progress', '--no-archive-db', '--live-state-file', stateFile, logFile, carddb]);
+  const child = spawnPython([EXTRACTOR, '--no-progress', '--no-archive-db', '--live-state-json', gameFile, logFile, carddb]);
   let stderr = '';
   child.stderr?.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
   const deadline = Date.now() + 10_000;
-  while (!existsSync(stateFile) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+  while (!existsSync(gameFile) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
   await new Promise((r) => setTimeout(r, 500));
   child.kill();
   expect(stderr).toBe('');
-  const snap = parse(readFileSync(stateFile, 'utf8'));
-  expect(snap).not.toBeNull();
-  return snap?.text ?? '';
+  return JSON.parse(readFileSync(gameFile, 'utf8')) as GameState;
 }
 
-const line = (text: string, prefix: string) => text.split('\n').find((l) => l.startsWith(prefix));
+const onBattlefield = (game: GameState) => game.battlefield.map((p) => p.name);
 
-describe("the parser's live board", () => {
+describe("the parser's JSON snapshot", () => {
   it('drops a destroyed creature from the battlefield when Arena moves its old id to Limbo', async () => {
     // Arena gives the dead card a new id in the graveyard and re-sends the old id in Limbo.
-    const text = await liveSnapshot(
+    const game = await liveSnapshot(
       log(
         gameState(1, 'GameStateType_Full', {
           gameInfo,
@@ -131,14 +129,14 @@ describe("the parser's live board", () => {
         gameState(3, 'GameStateType_Diff', { turnInfo: mainPhase(3) }),
       ),
     );
-    expect(line(text, 'ME zones')).toContain(`graveyard={Card ${SANCTIFIER}}`);
-    expect(line(text, 'ME board')).toContain(' creature[-] ');
+    expect(game.players.me?.graveyard.map((c) => c.name)).toEqual([`Card ${SANCTIFIER}`]);
+    expect(onBattlefield(game)).toEqual([]);
   }, 20_000);
 
   it("trusts Arena's battlefield list after an update Arena left out of its log", async () => {
     // A sweep moves too many cards for Arena's log, so it writes a notice instead of the
     // update. A later message lists the battlefield without the dead creature.
-    const text = await liveSnapshot(
+    const game = await liveSnapshot(
       log(
         gameState(1, 'GameStateType_Full', {
           gameInfo,
@@ -152,14 +150,12 @@ describe("the parser's live board", () => {
         gameState(3, 'GameStateType_Diff', { turnInfo: mainPhase(11), zones: [zone(28, 'ZoneType_Battlefield', undefined, [281]), zone(30, 'ZoneType_Limbo', undefined, [280])] }),
       ),
     );
-    expect(line(text, 'ME board')).toContain(`creature[u={Card ${VONDAM} (1/2)}]`);
-    expect(line(text, 'MISSED')).toBe(
-      "MISSED {Arena left a large update out of its log on turn 11, so some cards' moves (deaths, mills, exiles) may be missing: trust the zone counts, and ask her if the board looks wrong}",
-    );
+    expect(onBattlefield(game)).toEqual([`Card ${VONDAM}`]);
+    expect(game.missedUpdateTurns).toEqual([11]);
   }, 20_000);
 
   it('says which attacker is going at which target, so a vigilant attacker is not taken for a blocker', async () => {
-    const text = await liveSnapshot(
+    const game = await liveSnapshot(
       log(
         gameState(1, 'GameStateType_Full', {
           gameInfo,
@@ -175,12 +171,13 @@ describe("the parser's live board", () => {
         }),
       ),
     );
-    expect(line(text, 'COMBAT')).toBe(`COMBAT attacks={OPP: Card ${VONDAM} -> Card ${AJANI}} blocks={-}`);
+    const vondam = game.battlefield.find((p) => p.name === `Card ${VONDAM}`);
+    expect(vondam).toMatchObject({ controller: 'opponent', attacking: { id: 281 }, power: 3 });
   }, 20_000);
 
   it("says whose spell or ability each stack entry is", async () => {
     const stackZone = zone(27, 'ZoneType_Stack', undefined, [670, 671]);
-    const text = await liveSnapshot(
+    const game = await liveSnapshot(
       log(
         gameState(1, 'GameStateType_Full', {
           gameInfo,
@@ -196,7 +193,10 @@ describe("the parser's live board", () => {
         }),
       ),
     );
-    expect(line(text, 'STACK')).toBe(`STACK {OPP spell: Card ${BOLT}; ME ability: Card ${SANCTIFIER}}`);
+    expect(game.stack.map(({ name, controller, kind }) => ({ name, controller, kind }))).toEqual([
+      { name: `Card ${BOLT}`, controller: 'opponent', kind: 'spell' },
+      { name: `Card ${SANCTIFIER}`, controller: 'me', kind: 'ability' },
+    ]);
   }, 20_000);
 
   it("names the cards she is asked to pick between, and the opponent's cards she has seen", async () => {
@@ -211,7 +211,7 @@ describe("the parser's live board", () => {
       gameStateId: 2,
       selectNReq: { minSel: 1, maxSel: 1, context: 'SelectionContext_Resolution', ids: [670, 671], idType: 'IdType_InstanceId', sourceId: 672 },
     };
-    const text = await liveSnapshot(
+    const game = await liveSnapshot(
       log(
         gameState(1, 'GameStateType_Full', {
           gameInfo,
@@ -230,7 +230,7 @@ describe("the parser's live board", () => {
         JSON.stringify({ transactionId: 't3', timestamp: '1796969721003', greToClientEvent: { greToClientMessages: [select] } }),
       ),
     );
-    expect(line(text, 'CHOICE')).toBe(`CHOICE source={Card ${AJANI}} choose=1 options={Card ${VONDAM}; Card ${BOLT}}`);
-    expect(line(text, 'OPP revealed')).toBe(`OPP revealed={Card ${BOLT}}`);
+    expect(game.choice).toMatchObject({ source: `Card ${AJANI}`, min: 1, max: 1, options: [{ name: `Card ${VONDAM}` }, { name: `Card ${BOLT}` }] });
+    expect(game.players.opponent?.revealed.map((c) => c.name)).toEqual([`Card ${BOLT}`]);
   }, 20_000);
 });
