@@ -64,8 +64,37 @@ The skill drives these commands, which also work by hand (`stx coach <command>`,
 | `save-review [--game n]` | Saves a review read from stdin |
 | `say [--if-current N] <text>` | Reads text aloud without waiting, cutting off anything still being read; with `--if-current`, only if `watch` hasn't printed a newer event than N |
 | `replay <log> --out <file>` | Writes a saved log into a fake Player.log at game speed |
+| `mcp` | Serves the game, card text, events, deck, transcripts and practice log over MCP (stdio), read-only |
 | `cards [--refresh]` | The cached Scryfall card data (type lines, reminder text) joined to Arena's cards; `watch` refreshes it weekly |
 | `check` | Whether Arena's log, card database and Python are found |
+
+### From Claude Desktop or another Claude Code session (MCP)
+
+`arena-coach mcp` serves what the coach knows as read-only MCP tools (`get_game_state`,
+`get_card`, `get_events_since`, `get_deck`, `get_transcript`, `get_practice`; ADR 0171).
+Live coaching still needs a Claude Code session running the skill, since only that can speak
+up without being asked; the MCP server is for asking about a game in Claude Desktop, between
+turns or after it. `watch` has to be running in the coaching session for the live tools.
+
+Build the coach first (`pnpm --filter @onthestack/coach build`), then:
+
+- **Claude Code:** `claude mcp add --scope user arena-coach -- node ~/Development/onthestack/packages/coach/dist/index.js mcp`
+- **Claude Desktop:** add to `~/Library/Application Support/Claude/claude_desktop_config.json`, with
+  the full path to `node` (`which node`):
+
+  ```json
+  {
+    "mcpServers": {
+      "arena-coach": {
+        "command": "/full/path/to/node",
+        "args": ["/Users/<you>/Development/onthestack/packages/coach/dist/index.js", "mcp"]
+      }
+    }
+  }
+  ```
+
+  Whether Desktop's voice mode calls local tools isn't documented; try asking it about the
+  game out loud.
 
 ### Try it without playing
 
