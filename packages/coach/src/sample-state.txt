@@ -1,0 +1,10 @@
+STATE game=1 turn=11 phase=pre_combat_main active=OPP(Tabi_Cat) priority=OPP(Tabi_Cat)
+ME life=17 hand=2 {Card 105178; Card 84577}
+ME board land[u={Card 80422},t={3x Card 105178; Card 84577}] noncreature[-] creature[u={Card 100538 (1/1; deathtouch) (summoning sick); Card 87244 (1/1; deathtouch; counter 185) (summoning sick)},t={Card 87244 (1/1; deathtouch); Card 91639 (2/2; deathtouch); Card 94065 (1/3; deathtouch; counter 172); Card 94886 (1/1; deathtouch)}] other[-]
+ME mana=1 total (1 unknown/flexible)
+ME zones library=40 command={-} graveyard={Card 105122; Card 84366; Card 87244; Card 90455; Card 94065; Card 94886} exile={Card 91793; Card 93666; Card 98588}
+OPP(Tabi_Cat) life=15 hand=5 {5 unknown cards}
+OPP(Tabi_Cat) board land[u={2x Card 92375; Card 94126; Card 94133; 2x Card 95191}] noncreature[u={Card 92131; Card 92135; Card 92333}] creature[u={Card 92119 (2/3; flash); Card 92311 (2/3); Token Card 92311 (2/3)}] other[-]
+OPP(Tabi_Cat) mana=6 total (6 unknown/flexible)
+OPP(Tabi_Cat) zones library=44 command={-} graveyard={Card 92119} exile={-}
+END_STATE
