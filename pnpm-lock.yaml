@@ -21,6 +21,8 @@ importers:
         specifier: ^5.1.1
         version: 5.1.1(@opentelemetry/api@1.10.0)(vite@8.3.8(esbuild@0.28.2))
 
+  packages/cards: {}
+
   packages/cli:
     dependencies:
       commander:
@@ -39,6 +41,9 @@ importers:
 
   packages/coach:
     dependencies:
+      '@onthestack/cards':
+        specifier: workspace:^
+        version: link:../cards
       commander:
         specifier: ^12.1.0
         version: 12.1.0
@@ -76,6 +81,9 @@ importers:
 
   packages/server:
     dependencies:
+      '@onthestack/cards':
+        specifier: workspace:^
+        version: link:../cards
       '@onthestack/engine':
         specifier: workspace:^
         version: link:../engine

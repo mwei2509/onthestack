@@ -24,6 +24,7 @@
     "wrangler": "^4.166.0"
   },
   "dependencies": {
+    "@onthestack/cards": "workspace:^",
     "@onthestack/engine": "workspace:^",
     "@onthestack/interpreter": "workspace:^",
     "@simplewebauthn/server": "14.1.0",
